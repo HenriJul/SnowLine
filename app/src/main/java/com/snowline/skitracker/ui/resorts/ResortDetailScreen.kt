@@ -59,14 +59,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.snowline.engine.model.Resort
+import com.snowline.engine.model.ResortPack
 import com.snowline.engine.model.SkiSession
 import com.snowline.skitracker.R
 import com.snowline.skitracker.data.OpenSkiMapDetails
 import com.snowline.skitracker.data.ResortOnlineBundle
 import com.snowline.skitracker.data.ResortOnlineRepository
+import com.snowline.skitracker.data.ResortRepository
 import com.snowline.skitracker.data.UnitSystem
 import com.snowline.skitracker.ui.components.CachedNetworkImage
 import com.snowline.skitracker.ui.components.MetricCard
+import com.snowline.skitracker.ui.components.ResortVectorMapPreview
 import com.snowline.skitracker.ui.components.ZoomableImageDialog
 import com.snowline.skitracker.ui.theme.AlpineOrange
 import com.snowline.skitracker.ui.theme.ColdWarningAmber
@@ -94,6 +97,7 @@ fun ResortDetailScreen(
     resort: Resort,
     sessions: List<SkiSession>,
     isBookmarked: Boolean,
+    resortRepository: ResortRepository,
     onlineRepository: ResortOnlineRepository,
     offlineMapManager: OfflineMapManager,
     unitSystem: UnitSystem,
@@ -105,6 +109,7 @@ fun ResortDetailScreen(
     val context = LocalContext.current
     val appLang = LocalConfiguration.current.locales[0]?.language ?: Locale.getDefault().language
     var bundle by remember(resort.id, appLang) { mutableStateOf<ResortOnlineBundle?>(null) }
+    var vectorPack by remember(resort.id) { mutableStateOf<ResortPack?>(null) }
     var loading by remember(resort.id, appLang) { mutableStateOf(true) }
     var zoomMapUrl by remember { mutableStateOf<String?>(null) }
     val offlineRegions by offlineMapManager.regions.collectAsState()
@@ -117,8 +122,13 @@ fun ResortDetailScreen(
     LaunchedEffect(resort.id, appLang) {
         offlineMapManager.refreshRegions()
         loading = true
+        vectorPack = resortRepository.getResortPack(resort.id)
         bundle = onlineRepository.fetchResortBundle(resort, appLang)
         loading = false
+        val fetchedPack = resortRepository.getOrFetchResortPack(resort, emptyList(), onlineRepository)
+        if (fetchedPack != null) {
+            vectorPack = fetchedPack
+        }
     }
 
     fun openUrl(url: String) {
@@ -587,8 +597,17 @@ fun ResortDetailScreen(
                     )
                 }
 
+                val pack = vectorPack
                 val mapImg = bundle?.officialMapImageUrl
-                if (!mapImg.isNullOrBlank()) {
+                if (pack != null && (pack.pistes.isNotEmpty() || pack.lifts.isNotEmpty())) {
+                    ResortVectorMapPreview(
+                        pack = pack,
+                        onClick = { onViewOnMap(resort) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                    )
+                } else if (!mapImg.isNullOrBlank()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -618,6 +637,22 @@ fun ResortDetailScreen(
                     }
                 }
 
+                val openSkiUrl = bundle?.openSkiMapUrl
+                    ?: String.format(Locale.US, "https://openskimap.org/#13/%.4f/%.4f", resort.centroidLat, resort.centroidLon)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = { openUrl(openSkiUrl) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("OpenSkiMap")
+                    }
+                    FilledTonalButton(
+                        onClick = { onViewOnMap(resort) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(stringResource(R.string.vector_map_open_interactive))
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     bundle?.skiresortMapUrl?.let { url ->
                         FilledTonalButton(
@@ -635,14 +670,6 @@ fun ResortDetailScreen(
                             ) {
                                 Text("SkiMap.org")
                             }
-                        }
-                    }
-                    bundle?.openSkiMapUrl?.let { url ->
-                        FilledTonalButton(
-                            onClick = { openUrl(url) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("OpenSkiMap")
                         }
                     }
                 }

@@ -265,10 +265,19 @@ data class SessionPhoto(
     val runNumber: Int
 )
 
+/** Individual named piste matched along a ski run segment. */
+data class PisteHit(
+    val name: String,
+    val difficulty: PisteDifficulty,
+    val matchedPoints: Int,
+    val fraction: Float
+)
+
 /** Match result returned by [com.snowline.engine.resort.PisteMatcher]. */
 data class SegmentMatchResult(
     val matchedName: String?,
     val difficulty: PisteDifficulty = PisteDifficulty.UNKNOWN,
     val liftType: LiftType? = null,
-    val overlapFraction: Float = 0f
+    val overlapFraction: Float = 0f,
+    val matchedPistes: List<PisteHit> = emptyList()
 )

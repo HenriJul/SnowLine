@@ -503,6 +503,77 @@ class CoreEngineTest {
         assertEquals(40, parsed.tracks[1].points.size)
     }
 
+    @Test
+    fun pisteMatcherIdentifiesCompoundRunsDeduplicatesRefsAndPrefersNamed() {
+        val pack = ResortPack(
+            resortId = "damuls",
+            resortName = "Damüls",
+            version = 2,
+            pistes = listOf(
+                PisteFeature(
+                    id = "p3",
+                    name = "#3 Hohes Licht",
+                    difficulty = PisteDifficulty.EASY,
+                    geometry = listOf(GeoPoint(47.3000, 9.8800), GeoPoint(47.2950, 9.8800))
+                ),
+                PisteFeature(
+                    id = "p1",
+                    name = "#1 Herzegg",
+                    difficulty = PisteDifficulty.INTERMEDIATE,
+                    geometry = listOf(GeoPoint(47.2950, 9.8800), GeoPoint(47.2900, 9.8800))
+                ),
+                PisteFeature(
+                    id = "p1_dup",
+                    name = "#1 Herzegg Abfahrt",
+                    difficulty = PisteDifficulty.INTERMEDIATE,
+                    geometry = listOf(GeoPoint(47.2925, 9.8800), GeoPoint(47.2900, 9.8800))
+                ),
+                PisteFeature(
+                    id = "unnamed_conn",
+                    name = "",
+                    difficulty = PisteDifficulty.EASY,
+                    // Slightly closer (5m east), unnamed connector should lose to named piste within 18m bonus
+                    geometry = listOf(GeoPoint(47.3000, 9.88006), GeoPoint(47.2950, 9.88006))
+                )
+            ),
+            lifts = emptyList()
+        )
+
+        val runPts = (0..20).map { i ->
+            val lat = 47.3000 - i * 0.0005
+            val lon = if (i <= 10) 9.88005 else 9.88000
+            TrackPoint(
+                timestampMs = i * 1000L,
+                latitude = lat,
+                longitude = lon,
+                altitudeMslM = 2000f - i * 15f,
+                rawGpsAltitudeM = 2000f - i * 15f,
+                baroPressureHpa = Float.NaN,
+                speedMps = 12f,
+                verticalSpeedMps = -3f,
+                bearingDeg = 180f,
+                accuracyM = 4f,
+                slopeDeg = 15f,
+                turnGForce = 1f,
+                state = ActivityState.SKIING
+            )
+        }
+
+        val res = PisteMatcher.matchSegment(SegmentType.SKI_RUN, runPts, pack)
+        assertEquals("#3 Hohes Licht → #1 Herzegg", res.matchedName)
+        assertEquals(2, res.matchedPistes.size)
+        assertEquals("#3 Hohes Licht", res.matchedPistes[0].name)
+        assertEquals("#1 Herzegg", res.matchedPistes[1].name)
+        assertTrue(res.overlapFraction > 0.9f)
+
+        assertTrue(PisteMatcher.isPlaceholderSegmentName("Abfahrt 1"))
+        assertTrue(PisteMatcher.isPlaceholderSegmentName("Lift 3"))
+        assertTrue(PisteMatcher.isPlaceholderSegmentName("Run #12"))
+        assertTrue(PisteMatcher.isPlaceholderSegmentName(null))
+        assertFalse(PisteMatcher.isPlaceholderSegmentName("#1 Herzegg"))
+        assertFalse(PisteMatcher.isPlaceholderSegmentName("Uga-Express"))
+    }
+
     private fun pressureAt(altM: Double, seaLevelP: Double): Double =
         seaLevelP * Math.pow(1.0 - altM / 44330.0, 1.0 / 0.19029495718363465)
 

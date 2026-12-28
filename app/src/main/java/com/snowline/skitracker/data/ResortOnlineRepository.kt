@@ -1,7 +1,13 @@
 package com.snowline.skitracker.data
 
+import com.snowline.engine.model.BoundingBox
 import com.snowline.engine.model.GeoPoint
+import com.snowline.engine.model.LiftFeature
+import com.snowline.engine.model.LiftType
+import com.snowline.engine.model.PisteDifficulty
+import com.snowline.engine.model.PisteFeature
 import com.snowline.engine.model.Resort
+import com.snowline.engine.model.ResortPack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -681,6 +687,199 @@ class ResortOnlineRepository {
             .replace(Regex("[^a-z0-9]+"), "-")
             .trim('-')
 
+    /**
+     * Fetches crisp vector pistes and lifts for a ski area from OpenStreetMap's Overpass API
+     * (the upstream source used by OpenSkiMap), inheriting tags from piste relations and
+     * deduplicating fragmented way names by piste ref.
+     */
+    suspend fun fetchOpenSkiMapVectorPack(
+        packKey: String,
+        resortName: String,
+        bbox: BoundingBox
+    ): ResortPack? = withContext(Dispatchers.IO) {
+        if (!bbox.minLat.isFinite() || !bbox.maxLat.isFinite() ||
+            !bbox.minLon.isFinite() || !bbox.maxLon.isFinite()
+        ) return@withContext null
+
+        val pad = 0.015
+        val centerLat = ((bbox.minLat + bbox.maxLat) * 0.5).coerceIn(-85.0, 85.0)
+        val centerLon = ((bbox.minLon + bbox.maxLon) * 0.5).coerceIn(-180.0, 180.0)
+        val maxHalfSpan = 0.175 // 0.35 deg total max span
+        val south = maxOf(centerLat - maxHalfSpan, (bbox.minLat - pad).coerceAtLeast(-85.0))
+        val north = minOf(centerLat + maxHalfSpan, (bbox.maxLat + pad).coerceAtMost(85.0))
+        val west = maxOf(centerLon - maxHalfSpan, (bbox.minLon - pad).coerceAtLeast(-180.0))
+        val east = minOf(centerLon + maxHalfSpan, (bbox.maxLon + pad).coerceAtMost(180.0))
+
+        val query = String.format(
+            Locale.US,
+            "[out:json][timeout:15];(" +
+                "way[\"piste:type\"=\"downhill\"](%.4f,%.4f,%.4f,%.4f);" +
+                "relation[\"piste:type\"=\"downhill\"](%.4f,%.4f,%.4f,%.4f);" +
+                "way[\"aerialway\"~\"^(cable_car|gondola|mixed_lift|chair_lift|drag_lift|t-bar|j-bar|platter|rope_tow|magic_carpet)$\"](%.4f,%.4f,%.4f,%.4f);" +
+                ");out body geom;",
+            south, west, north, east,
+            south, west, north, east,
+            south, west, north, east
+        )
+        val postBody = "data=" + URLEncoder.encode(query, "UTF-8")
+        val endpoints = listOf(
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter"
+        )
+        var responseJson: String? = null
+        for (ep in endpoints) {
+            responseJson = httpPost(ep, postBody)
+            if (!responseJson.isNullOrBlank()) break
+        }
+        val body = responseJson ?: return@withContext null
+        runCatching { parseOverpassResortPack(packKey, resortName, body) }.getOrNull()
+    }
+
+    private fun parseOverpassResortPack(
+        packKey: String,
+        resortName: String,
+        jsonBody: String
+    ): ResortPack? {
+        val elements = JSONObject(jsonBody).optJSONArray("elements") ?: return null
+        val relTagsByWay = HashMap<Long, JSONObject>()
+
+        for (i in 0 until elements.length()) {
+            val el = elements.optJSONObject(i) ?: continue
+            if (el.optString("type") != "relation") continue
+            val tags = el.optJSONObject("tags") ?: continue
+            val members = el.optJSONArray("members") ?: continue
+            for (j in 0 until members.length()) {
+                val m = members.optJSONObject(j) ?: continue
+                if (m.optString("type") == "way") {
+                    relTagsByWay.putIfAbsent(m.optLong("ref"), tags)
+                }
+            }
+        }
+
+        data class RawPiste(
+            val id: String,
+            val ref: String?,
+            val name: String?,
+            val difficulty: PisteDifficulty,
+            val geometry: List<GeoPoint>
+        )
+
+        val rawPistes = ArrayList<RawPiste>()
+        val lifts = ArrayList<LiftFeature>()
+        val shortestNameByRef = HashMap<String, String>()
+
+        for (i in 0 until elements.length()) {
+            val el = elements.optJSONObject(i) ?: continue
+            if (el.optString("type") != "way") continue
+            val tags = el.optJSONObject("tags") ?: continue
+            val geomArr = el.optJSONArray("geometry") ?: continue
+            if (geomArr.length() < 2) continue
+
+            val pts = ArrayList<GeoPoint>(geomArr.length())
+            for (j in 0 until geomArr.length()) {
+                val p = geomArr.optJSONObject(j) ?: continue
+                val lat = p.optDouble("lat", Double.NaN)
+                val lon = p.optDouble("lon", Double.NaN)
+                if (!lat.isNaN() && !lon.isNaN()) pts.add(GeoPoint(lat, lon))
+            }
+            if (pts.size < 2) continue
+
+            val id = el.optLong("id").toString()
+            if (tags.optString("piste:type") == "downhill") {
+                val rtags = relTagsByWay[el.optLong("id")]
+                val name = pickTag(tags, rtags, "piste:name", "name")
+                val ref = pickTag(tags, rtags, "piste:ref", "ref")
+                val diffStr = pickTag(tags, rtags, "piste:difficulty")?.lowercase(Locale.US)
+                val diff = mapOsmDifficulty(diffStr)
+                if (!ref.isNullOrBlank() && !name.isNullOrBlank()) {
+                    val key = ref.lowercase(Locale.US)
+                    val prev = shortestNameByRef[key]
+                    if (prev == null || name.length < prev.length) {
+                        shortestNameByRef[key] = name
+                    }
+                }
+                rawPistes.add(RawPiste(id, ref, name, diff, pts))
+            } else if (tags.has("aerialway")) {
+                val aerial = tags.optString("aerialway").lowercase(Locale.US)
+                val liftType = mapOsmLiftType(aerial)
+                val name = tags.optString("name").takeIf { it.isNotBlank() }
+                    ?: tags.optString("ref").takeIf { it.isNotBlank() }
+                    ?: liftType.label
+                lifts.add(
+                    LiftFeature(
+                        id = "lift_$id",
+                        name = name,
+                        liftType = liftType,
+                        baseElevationM = 0f,
+                        topElevationM = 0f,
+                        geometry = pts
+                    )
+                )
+            }
+        }
+
+        val pistes = rawPistes.map { rp ->
+            val cleanName = if (!rp.ref.isNullOrBlank()) {
+                val unified = shortestNameByRef[rp.ref.lowercase(Locale.US)] ?: rp.name
+                when {
+                    unified.isNullOrBlank() -> "Piste ${rp.ref}"
+                    unified.contains(rp.ref, ignoreCase = true) -> unified
+                    else -> "#${rp.ref} $unified"
+                }
+            } else {
+                rp.name.orEmpty()
+            }
+            PisteFeature(
+                id = "piste_${rp.id}",
+                name = cleanName,
+                difficulty = rp.difficulty,
+                geometry = rp.geometry
+            )
+        }
+
+        if (pistes.isEmpty() && lifts.isEmpty()) return null
+        return ResortPack(
+            resortId = packKey,
+            resortName = resortName,
+            version = 2,
+            pistes = pistes,
+            lifts = lifts
+        )
+    }
+
+    private fun pickTag(primary: JSONObject, fallback: JSONObject?, vararg keys: String): String? {
+        for (k in keys) {
+            val v = primary.optString(k).trim()
+            if (v.isNotEmpty()) return v
+        }
+        if (fallback != null) {
+            for (k in keys) {
+                val v = fallback.optString(k).trim()
+                if (v.isNotEmpty()) return v
+            }
+        }
+        return null
+    }
+
+    private fun mapOsmDifficulty(raw: String?): PisteDifficulty = when (raw) {
+        "novice" -> PisteDifficulty.NOVICE
+        "easy" -> PisteDifficulty.EASY
+        "intermediate" -> PisteDifficulty.INTERMEDIATE
+        "advanced", "expert" -> PisteDifficulty.ADVANCED
+        "freeride", "extreme" -> PisteDifficulty.FREERIDE
+        else -> PisteDifficulty.UNKNOWN
+    }
+
+    private fun mapOsmLiftType(raw: String): LiftType = when (raw) {
+        "gondola", "mixed_lift" -> LiftType.GONDOLA
+        "chair_lift" -> LiftType.CHAIR_LIFT
+        "cable_car" -> LiftType.CABLE_CAR
+        "t-bar", "drag_lift", "j-bar" -> LiftType.T_BAR
+        "platter", "rope_tow" -> LiftType.PLATTER
+        "magic_carpet" -> LiftType.MAGIC_CARPET
+        else -> LiftType.UNKNOWN
+    }
+
     private fun httpGet(
         urlStr: String,
         userAgent: String = "SnowlineAndroid/1.0"
@@ -693,6 +892,34 @@ class ResortOnlineRepository {
             setRequestProperty("Accept", "application/json")
         }
         try {
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } else {
+                null
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
+    private fun httpPost(
+        urlStr: String,
+        formBody: String,
+        userAgent: String = "SnowlineAndroid/1.0"
+    ): String? = runCatching {
+        val bytes = formBody.toByteArray(Charsets.UTF_8)
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 8_000
+            readTimeout = 15_000
+            setRequestProperty("User-Agent", userAgent)
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+            setRequestProperty("Accept", "application/json")
+            setFixedLengthStreamingMode(bytes.size)
+        }
+        try {
+            conn.outputStream.use { it.write(bytes) }
             if (conn.responseCode in 200..299) {
                 conn.inputStream.bufferedReader().use { it.readText() }
             } else {

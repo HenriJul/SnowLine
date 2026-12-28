@@ -20,7 +20,13 @@ class AppContainer(application: Application) {
     val preferencesStore = PreferencesStore(application)
     val offlineMapManager = OfflineMapManager(application)
     val backupManager = BackupManager(application, sessionRepository, preferencesStore)
-    val trackImportManager = TrackImportManager(application, sessionRepository, resortRepository, preferencesStore)
+    val trackImportManager = TrackImportManager(
+        application,
+        sessionRepository,
+        resortRepository,
+        resortOnlineRepository,
+        preferencesStore
+    )
 }
 
 class SnowlineApp : Application() {

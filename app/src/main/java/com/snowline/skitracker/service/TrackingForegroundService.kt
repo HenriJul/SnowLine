@@ -533,6 +533,19 @@ class TrackingForegroundService : Service() {
                 currentResort = resort
                 if (activePack?.resortId != resort.id) {
                     activePack = resortRepo.getResortPack(resort.id)
+                    serviceScope.launch {
+                        val fetched = runCatching {
+                            resortRepo.getOrFetchResortPack(
+                                resort = resort,
+                                trackPoints = emptyList(),
+                                onlineRepository = (application as SnowlineApp).container.resortOnlineRepository
+                            )
+                        }.getOrNull()
+                        if (fetched != null && currentResort?.id == resort.id) {
+                            activePack = fetched
+                            TrackingStateBus.update { it.copy(activeResortPack = fetched) }
+                        }
+                    }
                 }
             }
             segEngine.updateResort(

@@ -34,23 +34,32 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.ContentScale
 import androidx.core.net.toUri
+import com.snowline.engine.model.PisteDifficulty
 import com.snowline.engine.model.Resort
+import com.snowline.engine.model.ResortPack
+import com.snowline.engine.resort.PisteMatcher
 import com.snowline.skitracker.data.ResortOnlineBundle
 import com.snowline.skitracker.data.ResortOnlineRepository
 import com.snowline.skitracker.data.ResortRepository
 import com.snowline.skitracker.ui.components.CachedNetworkImage
+import com.snowline.skitracker.ui.components.ResortVectorMapPreview
 import com.snowline.skitracker.ui.components.ZoomableImageDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -112,6 +121,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SessionDetailScreen(
     sessionId: String,
@@ -135,6 +145,8 @@ fun SessionDetailScreen(
     var photos by remember { mutableStateOf<List<SessionPhoto>>(emptyList()) }
     var matchedResort by remember { mutableStateOf<Resort?>(null) }
     var resortBundle by remember { mutableStateOf<ResortOnlineBundle?>(null) }
+    var resortPack by remember { mutableStateOf<ResortPack?>(null) }
+    var isMatchingPistes by remember { mutableStateOf(false) }
     var allResorts by remember { mutableStateOf<List<Resort>>(emptyList()) }
     var zoomMapUrl by remember { mutableStateOf<String?>(null) }
     var scrubIdx by remember { mutableIntStateOf(-1) }
@@ -144,10 +156,60 @@ fun SessionDetailScreen(
     var showTrimDialog by remember { mutableStateOf(false) }
     var isSharingCard by remember { mutableStateOf(false) }
 
+    suspend fun runOpenSkiMapMatching(
+        currentSegments: List<TrackSegment>,
+        currentPoints: List<TrackPoint>,
+        targetResort: Resort?,
+        forceRefreshPack: Boolean
+    ) {
+        if (currentSegments.isEmpty() || currentPoints.size < 2) return
+        isMatchingPistes = true
+        try {
+            val pack = resortRepository.getOrFetchResortPack(
+                resort = targetResort,
+                trackPoints = currentPoints,
+                onlineRepository = resortOnlineRepository,
+                forceRefresh = forceRefreshPack
+            ) ?: return
+            resortPack = pack
+            val updated = withContext(Dispatchers.Default) {
+                currentSegments.mapNotNull { seg ->
+                    if (seg.type != SegmentType.SKI_RUN && seg.type != SegmentType.LIFT_RIDE) return@mapNotNull null
+                    val shouldMatch = forceRefreshPack ||
+                        PisteMatcher.isPlaceholderSegmentName(seg.matchedName) ||
+                        (seg.type == SegmentType.SKI_RUN && seg.difficulty == PisteDifficulty.UNKNOWN) ||
+                        (seg.type == SegmentType.LIFT_RIDE && seg.liftType == null)
+                    if (!shouldMatch) return@mapNotNull null
+                    val segPts = currentPoints.filter { it.timestampMs in seg.startTimeMs..seg.endTimeMs }
+                    if (segPts.size < 2) return@mapNotNull null
+                    val m = PisteMatcher.matchSegment(seg.type, segPts, pack)
+                    if (m.matchedName == null &&
+                        (seg.type != SegmentType.SKI_RUN || m.difficulty == PisteDifficulty.UNKNOWN) &&
+                        (seg.type != SegmentType.LIFT_RIDE || m.liftType == null)
+                    ) return@mapNotNull null
+                    val next = seg.copy(
+                        matchedName = m.matchedName ?: seg.matchedName,
+                        difficulty = if (m.difficulty != PisteDifficulty.UNKNOWN) m.difficulty else seg.difficulty,
+                        liftType = m.liftType ?: seg.liftType
+                    )
+                    if (next != seg) next else null
+                }
+            }
+            if (updated.isNotEmpty()) {
+                sessionRepository.upsertSegmentsBatch(updated)
+                val byId = updated.associateBy { it.id }
+                segments = currentSegments.map { byId[it.id] ?: it }
+            }
+        } finally {
+            isMatchingPistes = false
+        }
+    }
+
     LaunchedEffect(sessionId, appLang) {
         val loadedSession = sessionRepository.getSessionById(sessionId)
         session = loadedSession
-        segments = sessionRepository.getSegments(sessionId)
+        val loadedSegs = sessionRepository.getSegments(sessionId)
+        segments = loadedSegs
         val loadedPts = sessionRepository.getTrackPoints(sessionId)
         dbPoints = loadedPts
         photos = sessionRepository.getPhotos(sessionId)
@@ -161,7 +223,21 @@ fun SessionDetailScreen(
             } else null
         matchedResort = foundResort
         if (foundResort != null) {
+            resortPack = resortRepository.getResortPack(foundResort.id)
             resortBundle = resortOnlineRepository.fetchResortBundle(foundResort, appLang)
+        }
+        val needsAutoMatch = loadedSegs.any { seg ->
+            (seg.type == SegmentType.SKI_RUN || seg.type == SegmentType.LIFT_RIDE) && (
+                PisteMatcher.isPlaceholderSegmentName(seg.matchedName) ||
+                    (seg.type == SegmentType.SKI_RUN && seg.difficulty == PisteDifficulty.UNKNOWN) ||
+                    (seg.type == SegmentType.LIFT_RIDE && seg.liftType == null)
+                )
+        }
+        if (needsAutoMatch && loadedPts.size >= 2) {
+            runOpenSkiMapMatching(loadedSegs, loadedPts, foundResort, forceRefreshPack = false)
+        } else if (foundResort != null || loadedPts.size >= 2) {
+            val fetched = resortRepository.getOrFetchResortPack(foundResort, loadedPts, resortOnlineRepository)
+            if (fetched != null) resortPack = fetched
         }
     }
 
@@ -705,8 +781,18 @@ fun SessionDetailScreen(
                                 modifier = Modifier.clickable { onOpenResort(resort) }
                             )
                         }
+                        val pack = resortPack
                         val mapImg = resortBundle?.officialMapImageUrl
-                        if (!mapImg.isNullOrBlank()) {
+                        if (pack != null && (pack.pistes.isNotEmpty() || pack.lifts.isNotEmpty())) {
+                            ResortVectorMapPreview(
+                                pack = pack,
+                                trackPoints = points,
+                                onClick = { onViewOnMap(sessionId, null) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(190.dp)
+                            )
+                        } else if (!mapImg.isNullOrBlank()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -735,16 +821,16 @@ fun SessionDetailScreen(
                                 }
                             }
                         }
+                        val openSkiUrl = resortBundle?.openSkiMapUrl
+                            ?: String.format(Locale.US, "https://openskimap.org/#13/%.4f/%.4f", resort.centroidLat, resort.centroidLon)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            resortBundle?.skiresortMapUrl?.let { mapUrl ->
-                                FilledTonalButton(
-                                    onClick = {
-                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, mapUrl.toUri())) }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(stringResource(R.string.detail_official_trail_map))
-                                }
+                            FilledTonalButton(
+                                onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, openSkiUrl.toUri())) }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("OpenSkiMap")
                             }
                             FilledTonalButton(
                                 onClick = { onOpenResort(resort) },
@@ -803,6 +889,150 @@ fun SessionDetailScreen(
                     stringResource(R.string.detail_tagged_photos, photos.size),
                     style = MaterialTheme.typography.labelMedium.copy(color = primaryColor)
                 )
+            }
+
+            // OpenSkiMap Pistes & Lifts Taken summary card
+            if (segments.isNotEmpty() && points.size >= 2) {
+                val pisteCounts = remember(segments) {
+                    val map = LinkedHashMap<String, Pair<PisteDifficulty, Int>>()
+                    segments.filter { it.type == SegmentType.SKI_RUN }.forEach { seg ->
+                        val raw = seg.matchedName ?: return@forEach
+                        if (PisteMatcher.isPlaceholderSegmentName(raw)) return@forEach
+                        raw.split(" → ").map { it.trim() }.filter { it.isNotEmpty() }.forEach { part ->
+                            val prev = map[part]
+                            val diff = if (prev != null && prev.first != PisteDifficulty.UNKNOWN) prev.first else seg.difficulty
+                            map[part] = diff to ((prev?.second ?: 0) + 1)
+                        }
+                    }
+                    map.entries.sortedByDescending { it.value.second }
+                }
+                val liftCounts = remember(segments) {
+                    val map = LinkedHashMap<String, Int>()
+                    segments.filter { it.type == SegmentType.LIFT_RIDE }.forEach { seg ->
+                        val raw = seg.matchedName ?: return@forEach
+                        if (PisteMatcher.isPlaceholderSegmentName(raw)) return@forEach
+                        map[raw] = (map[raw] ?: 0) + 1
+                    }
+                    map.entries.sortedByDescending { it.value }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                stringResource(R.string.detail_pistes_taken_header),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = primaryColor,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        runOpenSkiMapMatching(segments, points, matchedResort, forceRefreshPack = true)
+                                    }
+                                },
+                                enabled = !isMatchingPistes
+                            ) {
+                                if (isMatchingPistes) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(stringResource(R.string.detail_pistes_rematch), style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+
+                        if (isMatchingPistes && pisteCounts.isEmpty() && liftCounts.isEmpty()) {
+                            Text(
+                                stringResource(R.string.detail_pistes_matching),
+                                style = MaterialTheme.typography.bodySmall.copy(color = mutedColor)
+                            )
+                        } else if (pisteCounts.isEmpty() && liftCounts.isEmpty()) {
+                            Text(
+                                stringResource(R.string.detail_pistes_none_yet),
+                                style = MaterialTheme.typography.bodySmall.copy(color = mutedColor)
+                            )
+                            FilledTonalButton(
+                                onClick = {
+                                    scope.launch {
+                                        runOpenSkiMapMatching(segments, points, matchedResort, forceRefreshPack = true)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(stringResource(R.string.detail_pistes_match_btn))
+                            }
+                        } else {
+                            if (pisteCounts.isNotEmpty()) {
+                                Text(
+                                    stringResource(R.string.detail_pistes_taken_pistes),
+                                    style = MaterialTheme.typography.labelSmall.copy(color = mutedColor)
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    pisteCounts.forEach { (name, pair) ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                        ) {
+                                            DifficultyBadge(pair.first, modifier = Modifier.size(9.dp))
+                                            Text(
+                                                text = if (pair.second > 1) "$name ×${pair.second}" else name,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (liftCounts.isNotEmpty()) {
+                                Text(
+                                    stringResource(R.string.detail_pistes_taken_lifts),
+                                    style = MaterialTheme.typography.labelSmall.copy(color = mutedColor)
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    liftCounts.forEach { (name, count) ->
+                                        Text(
+                                            text = if (count > 1) "$name ×$count" else name,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = LiftAmber,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(LiftAmber.copy(alpha = 0.14f))
+                                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             Text(

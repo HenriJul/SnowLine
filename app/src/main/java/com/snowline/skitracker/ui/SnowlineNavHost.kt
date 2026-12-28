@@ -308,6 +308,7 @@ fun SnowlineAppRoot(
                     },
                     unitSystem = prefs.unitSystem,
                     offlineMapManager = container.offlineMapManager,
+                    onlineRepository = container.resortOnlineRepository,
                     onSelectSession = { id -> selectedMapSessionId = id }
                 )
             }
@@ -424,6 +425,7 @@ fun SnowlineAppRoot(
                     resort = resort,
                     sessions = sessions,
                     isBookmarked = resort.id in prefs.bookmarkedResortIds,
+                    resortRepository = container.resortRepository,
                     onlineRepository = container.resortOnlineRepository,
                     offlineMapManager = container.offlineMapManager,
                     unitSystem = prefs.unitSystem,
@@ -458,6 +460,7 @@ fun SnowlineAppRoot(
                     unitSystem = prefs.unitSystem,
                     focusResort = resort,
                     offlineMapManager = container.offlineMapManager,
+                    onlineRepository = container.resortOnlineRepository,
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -518,6 +521,7 @@ fun SnowlineAppRoot(
                     unitSystem = prefs.unitSystem,
                     focusSegmentId = segmentId,
                     offlineMapManager = container.offlineMapManager,
+                    onlineRepository = container.resortOnlineRepository,
                     onBack = { navController.popBackStack() }
                 )
             }

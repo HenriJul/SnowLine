@@ -1,6 +1,7 @@
 package com.snowline.skitracker.data
 
 import android.content.Context
+import com.snowline.engine.model.BoundingBox
 import com.snowline.engine.model.GeoPoint
 import com.snowline.engine.model.LiftFeature
 import com.snowline.engine.model.LiftType
@@ -9,12 +10,14 @@ import com.snowline.engine.model.PisteFeature
 import com.snowline.engine.model.Resort
 import com.snowline.engine.model.ResortMatch
 import com.snowline.engine.model.ResortPack
+import com.snowline.engine.model.TrackPoint
 import com.snowline.engine.resort.SpatialResortIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -77,6 +80,151 @@ class ResortRepository(private val context: Context) {
             }
             loaded
         }
+    }
+
+    /**
+     * Returns a cached OpenSkiMap/OSM vector pack (`version >= 2`, < 14 days old) covering both
+     * [resort] and [trackPoints], fetching live from Overpass if missing/stale and saving to disk.
+     * Falls back cleanly to any cached/bundled pack while offline.
+     */
+    suspend fun getOrFetchResortPack(
+        resort: Resort?,
+        trackPoints: List<TrackPoint>,
+        onlineRepository: ResortOnlineRepository,
+        forceRefresh: Boolean = false
+    ): ResortPack? {
+        val validPts = trackPoints.filter { it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0 }
+        val packKey = when {
+            resort != null -> resort.id
+            validPts.isNotEmpty() -> {
+                val mid = validPts[validPts.size / 2]
+                String.format(Locale.US, "area_%.2f_%.2f", mid.latitude, mid.longitude)
+            }
+            else -> return null
+        }
+
+        val combinedBbox = computeCombinedBbox(resort, validPts)
+        val localFile = File(packsDir, "$packKey.json")
+        val existingPack = getResortPack(packKey)
+
+        val isFresh = existingPack != null &&
+            existingPack.version >= 2 &&
+            localFile.exists() &&
+            (System.currentTimeMillis() - localFile.lastModified()) < PACK_MAX_AGE_MS
+
+        val coversPoints = existingPack != null && (validPts.isEmpty() || packCoversTrack(existingPack, validPts))
+
+        if (!forceRefresh && isFresh && coversPoints) {
+            return existingPack
+        }
+
+        if (combinedBbox != null) {
+            val fetched = onlineRepository.fetchOpenSkiMapVectorPack(
+                packKey = packKey,
+                resortName = resort?.name ?: "Ski Area",
+                bbox = combinedBbox
+            )
+            if (fetched != null) {
+                saveResortPack(fetched)
+                return fetched
+            }
+        }
+        return existingPack
+    }
+
+    suspend fun saveResortPack(pack: ResortPack) = withContext(Dispatchers.IO) {
+        packCache[pack.resortId] = pack
+        runCatching {
+            if (!packsDir.exists()) packsDir.mkdirs()
+            val root = JSONObject().apply {
+                put("resortId", pack.resortId)
+                put("resortName", pack.resortName)
+                put("version", pack.version)
+                put(
+                    "pistes",
+                    JSONArray().apply {
+                        for (p in pack.pistes) {
+                            put(
+                                JSONObject().apply {
+                                    put("id", p.id)
+                                    put("name", p.name)
+                                    put("difficulty", p.difficulty.name)
+                                    put("geometry", encodeGeometry(p.geometry))
+                                }
+                            )
+                        }
+                    }
+                )
+                put(
+                    "lifts",
+                    JSONArray().apply {
+                        for (l in pack.lifts) {
+                            put(
+                                JSONObject().apply {
+                                    put("id", l.id)
+                                    put("name", l.name)
+                                    put("liftType", l.liftType.name)
+                                    put("baseElevationM", l.baseElevationM.toDouble())
+                                    put("topElevationM", l.topElevationM.toDouble())
+                                    put("geometry", encodeGeometry(l.geometry))
+                                }
+                            )
+                        }
+                    }
+                )
+            }
+            File(packsDir, "${pack.resortId}.json").writeText(root.toString())
+        }
+    }
+
+    private fun computeCombinedBbox(resort: Resort?, pts: List<TrackPoint>): BoundingBox? {
+        var minLat = Double.POSITIVE_INFINITY
+        var maxLat = Double.NEGATIVE_INFINITY
+        var minLon = Double.POSITIVE_INFINITY
+        var maxLon = Double.NEGATIVE_INFINITY
+        var hasAny = false
+
+        resort?.bbox?.let { b ->
+            if (b.minLat.isFinite() && b.maxLat.isFinite() && b.minLon.isFinite() && b.maxLon.isFinite()) {
+                minLat = minOf(minLat, b.minLat)
+                maxLat = maxOf(maxLat, b.maxLat)
+                minLon = minOf(minLon, b.minLon)
+                maxLon = maxOf(maxLon, b.maxLon)
+                hasAny = true
+            }
+        }
+        for (p in pts) {
+            minLat = minOf(minLat, p.latitude)
+            maxLat = maxOf(maxLat, p.latitude)
+            minLon = minOf(minLon, p.longitude)
+            maxLon = maxOf(maxLon, p.longitude)
+            hasAny = true
+        }
+        return if (hasAny) BoundingBox(minLat, maxLat, minLon, maxLon) else null
+    }
+
+    private fun packCoversTrack(pack: ResortPack, pts: List<TrackPoint>): Boolean {
+        val allGeo = ArrayList<GeoPoint>()
+        pack.pistes.forEach { allGeo.addAll(it.geometry) }
+        pack.lifts.forEach { allGeo.addAll(it.geometry) }
+        if (allGeo.isEmpty()) return false
+        val bbox = BoundingBox.fromPoints(allGeo)
+        val first = pts.first()
+        val last = pts.last()
+        val mid = pts[pts.size / 2]
+        return bbox.contains(first.latitude, first.longitude, 0.02) &&
+            bbox.contains(mid.latitude, mid.longitude, 0.02) &&
+            bbox.contains(last.latitude, last.longitude, 0.02)
+    }
+
+    private fun encodeGeometry(geom: List<GeoPoint>): JSONArray = JSONArray().apply {
+        for (pt in geom) {
+            put(JSONArray().put(pt.lat).put(pt.lon))
+        }
+    }
+
+    companion object {
+        private const val PACK_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L
     }
 
     fun isPackCached(resortId: String?): Boolean {

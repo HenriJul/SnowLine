@@ -8,6 +8,8 @@ import com.snowline.engine.importer.TrackFileDecoder
 import com.snowline.engine.importer.TrackImportPipeline
 import com.snowline.engine.model.GeoPoint
 import com.snowline.engine.model.Resort
+import com.snowline.engine.model.SegmentType
+import com.snowline.engine.resort.PisteMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -52,6 +54,7 @@ class TrackImportManager(
     private val context: Context,
     private val sessionRepository: SessionRepository,
     private val resortRepository: ResortRepository,
+    private val onlineRepository: ResortOnlineRepository,
     private val preferencesStore: PreferencesStore
 ) {
     suspend fun importFromUri(uri: Uri): Result<ImportSummary> = withContext(Dispatchers.IO) {
@@ -73,16 +76,56 @@ class TrackImportManager(
             val results = TrackImportPipeline.processAll(
                 parsed = parsed,
                 resortIndex = resortIndex,
-                packProvider = { resortId -> resortRepository.getResortPack(resortId) }
+                packProvider = { resortId ->
+                    runCatching {
+                        resortRepository.getOrFetchResortPack(
+                            resort = resortIndex.getById(resortId),
+                            trackPoints = emptyList(),
+                            onlineRepository = onlineRepository
+                        )
+                    }.getOrElse { resortRepository.getResortPack(resortId) }
+                }
             )
+
+            // Fallback: match unnamed/backcountry sessions or placeholder SKIZ segments against live OSM pack covering full track
+            val enrichedResults = results.map { item ->
+                val needsMatch = item.segments.any { seg ->
+                    (seg.type == SegmentType.SKI_RUN || seg.type == SegmentType.LIFT_RIDE) &&
+                        PisteMatcher.isPlaceholderSegmentName(seg.matchedName)
+                }
+                if (!needsMatch || item.points.size < 2) return@map item
+                val fullPack = runCatching {
+                    resortRepository.getOrFetchResortPack(
+                        resort = item.resortMatch.resort,
+                        trackPoints = item.points,
+                        onlineRepository = onlineRepository
+                    )
+                }.getOrNull() ?: return@map item
+                val matchedSegs = item.segments.map { seg ->
+                    if ((seg.type == SegmentType.SKI_RUN || seg.type == SegmentType.LIFT_RIDE) &&
+                        PisteMatcher.isPlaceholderSegmentName(seg.matchedName)
+                    ) {
+                        val segPts = item.points.filter { it.timestampMs in seg.startTimeMs..seg.endTimeMs }
+                        val m = PisteMatcher.matchSegment(seg.type, segPts, fullPack)
+                        if (m.matchedName != null || m.difficulty != seg.difficulty || m.liftType != null) {
+                            seg.copy(
+                                matchedName = m.matchedName ?: seg.matchedName,
+                                difficulty = if (m.difficulty != com.snowline.engine.model.PisteDifficulty.UNKNOWN) m.difficulty else seg.difficulty,
+                                liftType = m.liftType ?: seg.liftType
+                            )
+                        } else seg
+                    } else seg
+                }
+                item.copy(segments = matchedSegs)
+            }
 
             // Duplicate protection against existing Logbook entries and within the same batch
             val existing = sessionRepository.refreshSessions()
             val existingWindows = existing.map { it.startTimeMs to it.endTimeMs }.toMutableList()
-            val accepted = ArrayList<ImportedSessionResult>(results.size)
+            val accepted = ArrayList<ImportedSessionResult>(enrichedResults.size)
             var skipped = 0
 
-            for (item in results) {
+            for (item in enrichedResults) {
                 val s = item.session
                 val isDuplicate = existingWindows.any { (eStart, eEnd) ->
                     isOverlappingDuplicate(s.startTimeMs, s.endTimeMs, eStart, eEnd)

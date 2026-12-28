@@ -83,6 +83,7 @@ import com.snowline.skitracker.R
 import com.snowline.skitracker.data.MapColorMode
 import com.snowline.skitracker.data.MapLayerStyle
 import com.snowline.skitracker.data.OfflineMapManager
+import com.snowline.skitracker.data.ResortOnlineRepository
 import com.snowline.skitracker.data.ResortRepository
 import com.snowline.skitracker.data.SessionRepository
 import com.snowline.skitracker.data.UnitSystem
@@ -106,6 +107,7 @@ import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.RasterLayer
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.sources.RasterSource
 import org.maplibre.android.style.sources.TileSet
@@ -120,16 +122,24 @@ import kotlin.math.ln
 import kotlin.math.log2
 import kotlin.math.tan
 
+private const val SRC_OSM_PISTES = "snowline-osm-pistes"
+private const val SRC_OSM_LIFTS = "snowline-osm-lifts"
 private const val SRC_RUNS_DIM = "snowline-runs-dim"
 private const val SRC_RUNS = "snowline-runs"
 private const val SRC_LIFTS = "snowline-lifts"
 private const val SRC_MARKERS = "snowline-markers"
 private const val SRC_PISTES_OVERLAY = "opensnowmap-pistes"
+private const val LAYER_OSM_PISTES_CASING = "snowline-osm-pistes-casing"
+private const val LAYER_OSM_PISTES = "snowline-osm-pistes-layer"
+private const val LAYER_OSM_PISTES_LABELS = "snowline-osm-pistes-labels"
+private const val LAYER_OSM_LIFTS = "snowline-osm-lifts-layer"
+private const val LAYER_OSM_LIFTS_LABELS = "snowline-osm-lifts-labels"
 private const val LAYER_RUNS_DIM = "snowline-runs-dim-layer"
 private const val LAYER_RUNS = "snowline-runs-layer"
 private const val LAYER_LIFTS = "snowline-lifts-layer"
 private const val LAYER_MARKERS = "snowline-markers-layer"
 private const val LAYER_PISTES_OVERLAY = "opensnowmap-pistes-layer"
+private const val LAYER_OPENSNOWMAP_RASTER = "opensnowmap-layer"
 
 /**
  * Interactive Ski Map supporting online **MapLibre Native** tile styles with worldwide
@@ -155,6 +165,7 @@ fun MapScreen(
     focusSegmentId: String? = null,
     focusResort: Resort? = null,
     offlineMapManager: OfflineMapManager? = null,
+    onlineRepository: ResortOnlineRepository? = null,
     onSelectSession: ((String?) -> Unit)? = null,
     onBack: (() -> Unit)? = null
 ) {
@@ -179,7 +190,12 @@ fun MapScreen(
             savedSession = null
             savedPoints = emptyList()
             savedSegments = emptyList()
-            savedPack = resortRepository.getResortPack(focusResort.id)
+            val localPack = resortRepository.getResortPack(focusResort.id)
+            savedPack = localPack
+            if (onlineRepository != null) {
+                val livePack = resortRepository.getOrFetchResortPack(focusResort, emptyList(), onlineRepository)
+                if (livePack != null) savedPack = livePack
+            }
             return@LaunchedEffect
         }
         if (showLive || targetSavedId == null) {
@@ -192,10 +208,16 @@ fun MapScreen(
             return@LaunchedEffect
         }
         val s = sessionRepository.getSessionById(targetSavedId)
+        val pts = sessionRepository.getTrackPoints(targetSavedId)
         savedSession = s
-        savedPoints = sessionRepository.getTrackPoints(targetSavedId)
+        savedPoints = pts
         savedSegments = sessionRepository.getSegments(targetSavedId)
         savedPack = resortRepository.getResortPack(s?.resortId)
+        if (onlineRepository != null) {
+            val resort = s?.resortId?.let { resortRepository.ensureLoaded().getById(it) }
+            val livePack = resortRepository.getOrFetchResortPack(resort, pts, onlineRepository)
+            if (livePack != null) savedPack = livePack
+        }
     }
 
     val points = if (isResortPreview) emptyList() else if (showLive) liveState.liveTrackPoints else savedPoints
@@ -502,7 +524,7 @@ fun MapScreen(
                             }
                             Text(
                                 text = when {
-                                    focusResort != null -> "OpenSnowMap · ${focusResort.baseElevationM}–${focusResort.summitElevationM} m"
+                                    focusResort != null -> "OpenSkiMap · ${focusResort.baseElevationM}–${focusResort.summitElevationM} m"
                                     focusedSegment != null -> stringResource(R.string.map_focused_sub, focusedPoints.size)
                                     showLive -> stringResource(R.string.map_live_sub, points.size)
                                     savedSession != null -> stringResource(
@@ -812,6 +834,7 @@ private fun MapLibreOnlineMapView(
                             addOpenSnowMapOverlay(style)
                         }
                         ensureTrackLayers(style)
+                        updateOpenSkiMapLayers(style, resortPack)
                         updateTrackSources(style, points, focusedPoints, colorMode, primaryColor)
                         fitCameraToTrackOrResort(map, fitTargetPts, focusResort, resortPack, is3dEnabled, density, animate = false)
                         lastFittedKey = newKey
@@ -819,6 +842,7 @@ private fun MapLibreOnlineMapView(
                 } else {
                     val style = map.style ?: return@getMapAsync
                     ensureTrackLayers(style)
+                    updateOpenSkiMapLayers(style, resortPack)
                     updateTrackSources(style, points, focusedPoints, colorMode, primaryColor)
                     if (newKey != lastFittedKey && (fitTargetPts.size >= 2 || focusResort != null)) {
                         fitCameraToTrackOrResort(map, fitTargetPts, focusResort, resortPack, is3dEnabled, density, animate = true)
@@ -856,6 +880,67 @@ private fun addOpenSnowMapOverlay(style: Style) {
 }
 
 private fun ensureTrackLayers(style: Style) {
+    if (style.getSource(SRC_OSM_PISTES) == null) {
+        style.addSource(GeoJsonSource(SRC_OSM_PISTES))
+        style.addLayer(
+            LineLayer(LAYER_OSM_PISTES_CASING, SRC_OSM_PISTES).withProperties(
+                PropertyFactory.lineColor("#FFFFFF"),
+                PropertyFactory.lineWidth(5.5f),
+                PropertyFactory.lineOpacity(0.78f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        style.addLayer(
+            LineLayer(LAYER_OSM_PISTES, SRC_OSM_PISTES).withProperties(
+                PropertyFactory.lineColor(Expression.get("color")),
+                PropertyFactory.lineWidth(3.6f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        runCatching {
+            style.addLayer(
+                SymbolLayer(LAYER_OSM_PISTES_LABELS, SRC_OSM_PISTES)
+                    .withProperties(
+                        PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE),
+                        PropertyFactory.textField(Expression.get("name")),
+                        PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
+                        PropertyFactory.textSize(11f),
+                        PropertyFactory.textColor("#1A2332"),
+                        PropertyFactory.textHaloColor("#FFFFFF"),
+                        PropertyFactory.textHaloWidth(1.5f)
+                    )
+                    .apply { minZoom = 12.5f }
+            )
+        }
+    }
+    if (style.getSource(SRC_OSM_LIFTS) == null) {
+        style.addSource(GeoJsonSource(SRC_OSM_LIFTS))
+        style.addLayer(
+            LineLayer(LAYER_OSM_LIFTS, SRC_OSM_LIFTS).withProperties(
+                PropertyFactory.lineColor("#475569"),
+                PropertyFactory.lineWidth(2.4f),
+                PropertyFactory.lineDasharray(arrayOf(2.5f, 1.5f)),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND)
+            )
+        )
+        runCatching {
+            style.addLayer(
+                SymbolLayer(LAYER_OSM_LIFTS_LABELS, SRC_OSM_LIFTS)
+                    .withProperties(
+                        PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE),
+                        PropertyFactory.textField(Expression.get("name")),
+                        PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
+                        PropertyFactory.textSize(10.5f),
+                        PropertyFactory.textColor("#334155"),
+                        PropertyFactory.textHaloColor("#FFFFFF"),
+                        PropertyFactory.textHaloWidth(1.5f)
+                    )
+                    .apply { minZoom = 13.0f }
+            )
+        }
+    }
     if (style.getSource(SRC_RUNS_DIM) == null) {
         style.addSource(GeoJsonSource(SRC_RUNS_DIM))
         style.addLayer(
@@ -901,6 +986,44 @@ private fun ensureTrackLayers(style: Style) {
             )
         )
     }
+}
+
+private fun updateOpenSkiMapLayers(style: Style, pack: ResortPack?) {
+    val pistesSrc = style.getSourceAs<GeoJsonSource>(SRC_OSM_PISTES)
+    val liftsSrc = style.getSourceAs<GeoJsonSource>(SRC_OSM_LIFTS)
+    val hasVectors = pack != null && (pack.pistes.isNotEmpty() || pack.lifts.isNotEmpty())
+
+    if (pistesSrc != null) {
+        val features = pack?.pistes?.mapNotNull { piste ->
+            if (piste.geometry.size < 2) return@mapNotNull null
+            val ls = LineString.fromLngLats(piste.geometry.map { Point.fromLngLat(it.lon, it.lat) })
+            Feature.fromGeometry(ls).apply {
+                addStringProperty("color", colorToHex(difficultyColor(piste.difficulty)))
+                if (piste.name.isNotBlank()) addStringProperty("name", piste.name)
+            }
+        }.orEmpty()
+        pistesSrc.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+
+    if (liftsSrc != null) {
+        val features = pack?.lifts?.mapNotNull { lift ->
+            if (lift.geometry.size < 2) return@mapNotNull null
+            val ls = LineString.fromLngLats(lift.geometry.map { Point.fromLngLat(it.lon, it.lat) })
+            Feature.fromGeometry(ls).apply {
+                if (lift.name.isNotBlank()) addStringProperty("name", lift.name)
+            }
+        }.orEmpty()
+        liftsSrc.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+
+    // Dim the fallback raster piste tiles whenever crisp OpenSkiMap/OSM vectors are loaded
+    val rasterOpacity = if (hasVectors) 0.22f else 0.92f
+    (style.getLayer(LAYER_OPENSNOWMAP_RASTER) as? RasterLayer)?.setProperties(
+        PropertyFactory.rasterOpacity(rasterOpacity)
+    )
+    (style.getLayer(LAYER_PISTES_OVERLAY) as? RasterLayer)?.setProperties(
+        PropertyFactory.rasterOpacity(rasterOpacity)
+    )
 }
 
 private fun updateTrackSources(
@@ -1115,6 +1238,7 @@ private fun colorToHex(color: Color): String {
 private const val SATELLITE_PISTES_STYLE_JSON = """
 {
   "version": 8,
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
   "sources": {
     "satellite": {
       "type": "raster",

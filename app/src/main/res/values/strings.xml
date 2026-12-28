@@ -181,7 +181,7 @@
     <string name="detail_chart_hint">Tap or drag across the graph to inspect time, altitude, speed &amp; slope</string>
     <string name="detail_chart_empty">Not enough trackpoints saved for this ski day yet.</string>
     <string name="detail_showing_segment">Showing %1$s · Show Full Day</string>
-    <string name="detail_official_map_title">OFFICIAL RESORT MAP</string>
+    <string name="detail_official_map_title">RESORT SKI MAP (OPENSKIMAP)</string>
     <string name="detail_info_snow_prices">Info, Snow &amp; Prices →</string>
     <string name="detail_zoom">Zoom</string>
     <string name="detail_official_trail_map">Official Trail Map</string>
@@ -202,7 +202,7 @@
     <string name="export_chooser">Export %1$s</string>
 
     <!-- Map Screen -->
-    <string name="map_layer_topo">Topo + Pistes</string>
+    <string name="map_layer_topo">Topo + OpenSkiMap</string>
     <string name="map_layer_satellite">Satellite</string>
     <string name="map_layer_vector">Vector</string>
     <string name="map_layer_offline">Offline</string>
@@ -219,10 +219,10 @@
     <string name="map_fit_track">Fit track on map</string>
     <string name="map_switch_day">Switch ski day</string>
     <string name="map_focused_sub">%1$d pts highlighted · Tap back for full day</string>
-    <string name="map_live_sub">Live · %1$d pts · OpenSnowMap pistes</string>
+    <string name="map_live_sub">Live · %1$d pts · OpenSkiMap</string>
     <string name="map_saved_sub">%1$s · %2$d pts · %3$d runs</string>
     <string name="map_offline_fallback">Offline vector fallback</string>
-    <string name="map_default_sub">OpenSnowMap pistes · Start tracking or import a log</string>
+    <string name="map_default_sub">OpenSkiMap · Start tracking or import a log</string>
     <string name="map_badge_offline">OFFLINE</string>
     <string name="map_badge_live">LIVE</string>
     <string name="map_badge_online">ONLINE</string>
@@ -249,7 +249,7 @@
     <string name="resorts_wind_ok">Wind OK</string>
     <string name="resort_view_pistes_map">View Pistes on Map</string>
     <string name="resort_offline_title">Offline Map Tiles</string>
-    <string name="resort_offline_cached">Cached (%1$.1f MB) · Topo + OpenSnowMap z11–15</string>
+    <string name="resort_offline_cached">Cached (%1$.1f MB) · Topo + Pistes z11–15</string>
     <string name="resort_offline_downloading">Downloading %1$d%% (%2$.1f MB)…</string>
     <string name="resort_offline_hint">Cache Topo + pistes for poor mountain reception</string>
     <string name="resort_offline_download_btn">Download Offline Map</string>
@@ -321,7 +321,7 @@
     <string name="piste_blue">Blue</string>
     <string name="piste_red">Red</string>
     <string name="piste_black">Black</string>
-    <string name="resort_map_header">OFFICIAL SKI RESORT MAP</string>
+    <string name="resort_map_header">SKI MAP (OPENSKIMAP)</string>
     <string name="resort_tap_to_zoom">Tap to zoom</string>
     <string name="resort_btn_trail_map">Trail Map</string>
     <string name="resort_about_header">ABOUT</string>
@@ -444,4 +444,15 @@
     <string name="action_close_map_viewer">Close map viewer</string>
     <string name="share_card_no_track">No GPS track recorded</string>
     <string name="share_card_peak_base">Peak %1$s  ·  Base %2$s</string>
+
+    <!-- OpenSkiMap Vector Maps & Run Matching -->
+    <string name="vector_map_badge">OpenSkiMap · %1$d pistes · %2$d lifts</string>
+    <string name="vector_map_open_interactive">Interactive Map</string>
+    <string name="detail_pistes_taken_header">PISTES &amp; LIFTS TAKEN (OPENSKIMAP)</string>
+    <string name="detail_pistes_taken_pistes">Pistes</string>
+    <string name="detail_pistes_taken_lifts">Lifts</string>
+    <string name="detail_pistes_matching">Matching GPS runs with OpenSkiMap…</string>
+    <string name="detail_pistes_match_btn">Match Runs (OpenSkiMap)</string>
+    <string name="detail_pistes_rematch">Re-match</string>
+    <string name="detail_pistes_none_yet">Tap to identify which pistes &amp; lifts you took using OpenSkiMap data.</string>
 </resources>
