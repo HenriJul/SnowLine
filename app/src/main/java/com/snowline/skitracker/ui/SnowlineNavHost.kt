@@ -115,6 +115,7 @@ fun SnowlineAppRoot(
     var selectedResort by remember { mutableStateOf<Resort?>(null) }
     var orphanedSession by remember { mutableStateOf<SkiSession?>(null) }
     var isImporting by remember { mutableStateOf(false) }
+    var importProgress by remember { mutableStateOf<String?>(null) }
     var isExportingBackup by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf<String?>(null) }
     var importSuccess by remember { mutableStateOf<String?>(null) }
@@ -132,55 +133,90 @@ fun SnowlineAppRoot(
         }
     }
 
-    fun handleImport(uri: Uri) {
-        if (isImporting) return
+    fun handleImport(uris: List<Uri>) {
+        if (isImporting || uris.isEmpty()) return
         isImporting = true
+        importProgress = if (uris.size > 1) {
+            context.getString(R.string.logbook_importing_multi, 1, uris.size)
+        } else {
+            null
+        }
         importError = null
         importSuccess = null
         scope.launch {
-            val result = container.trackImportManager.importFromUri(uri)
-            isImporting = false
-            result
-                .onSuccess { summary ->
-                    val imported = summary.imported
-                    val skipped = summary.skippedDuplicates
-                    val bookmarks = summary.restoredBookmarks
+            val allImported = ArrayList<com.snowline.engine.importer.ImportedSessionResult>()
+            var totalSkipped = 0
+            var totalBookmarks = 0
+            var failedCount = 0
+            var firstErrorMessage: String? = null
 
-                    if (imported.isEmpty() && skipped > 0) {
-                        importSuccess = buildString {
-                            append(context.getString(R.string.import_all_duplicates, skipped))
-                            if (bookmarks > 0) append(context.getString(R.string.import_bookmarks_restored, bookmarks))
-                        }
-                        navController.navigate(Tab.Log.route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                        }
-                    } else if (imported.size == 1 && skipped == 0 && bookmarks == 0) {
-                        val newest = imported.first()
-                        selectedMapSessionId = newest.session.id
-                        navController.navigate("session/${newest.session.id}")
-                    } else {
-                        val newest = imported.firstOrNull()
-                        if (newest != null) selectedMapSessionId = newest.session.id
-                        val resorts = imported.map { it.session.resortName }.distinct().size
-                        importSuccess = buildString {
-                            append(context.getString(R.string.import_summary, imported.size, resorts))
-                            if (skipped > 0) append(context.getString(R.string.import_duplicates_skipped, skipped))
-                            if (bookmarks > 0) append(context.getString(R.string.import_bookmarks_restored, bookmarks))
-                        }
-                        navController.navigate(Tab.Log.route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
+            uris.forEachIndexed { idx, uri ->
+                if (uris.size > 1) {
+                    importProgress = context.getString(R.string.logbook_importing_multi, idx + 1, uris.size)
+                }
+                val result = container.trackImportManager.importFromUri(uri)
+                result
+                    .onSuccess { summary ->
+                        allImported.addAll(summary.imported)
+                        totalSkipped += summary.skippedDuplicates
+                        totalBookmarks += summary.restoredBookmarks
+                    }
+                    .onFailure { err ->
+                        failedCount++
+                        if (firstErrorMessage == null) {
+                            firstErrorMessage = err.message ?: context.getString(R.string.import_error_default)
                         }
                     }
-                }
-                .onFailure { err ->
-                    importError = err.message ?: context.getString(R.string.import_error_default)
-                    navController.navigate(Tab.Log.route) {
-                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                        launchSingleTop = true
+            }
+
+            isImporting = false
+            importProgress = null
+
+            val newest = allImported.maxByOrNull { it.session.startTimeMs }
+            if (newest != null) {
+                selectedMapSessionId = newest.session.id
+            }
+
+            if (uris.size == 1 && allImported.size == 1 && totalSkipped == 0 && totalBookmarks == 0 && failedCount == 0) {
+                navController.navigate("session/${allImported.first().session.id}")
+                return@launch
+            }
+
+            when {
+                allImported.isEmpty() && totalSkipped > 0 -> {
+                    importSuccess = buildString {
+                        append(context.getString(R.string.import_all_duplicates, totalSkipped))
+                        if (totalBookmarks > 0) append(context.getString(R.string.import_bookmarks_restored, totalBookmarks))
                     }
                 }
+                allImported.isNotEmpty() -> {
+                    val resorts = allImported.map { it.session.resortName }.distinct().size
+                    importSuccess = buildString {
+                        append(context.getString(R.string.import_summary, allImported.size, resorts))
+                        if (totalSkipped > 0) append(context.getString(R.string.import_duplicates_skipped, totalSkipped))
+                        if (totalBookmarks > 0) append(context.getString(R.string.import_bookmarks_restored, totalBookmarks))
+                    }
+                }
+                totalBookmarks > 0 -> {
+                    importSuccess = context.getString(R.string.import_bookmarks_only, totalBookmarks)
+                }
+            }
+
+            if (failedCount > 0) {
+                val msg = firstErrorMessage ?: context.getString(R.string.import_error_default)
+                importError = when {
+                    uris.size == 1 -> msg
+                    allImported.isEmpty() && totalSkipped == 0 && totalBookmarks == 0 ->
+                        context.getString(R.string.import_error_multi, failedCount, msg)
+                    else ->
+                        context.getString(R.string.import_partial_failed, failedCount, msg)
+                }
+            }
+
+            navController.navigate(Tab.Log.route) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+            }
         }
     }
 
@@ -220,7 +256,7 @@ fun SnowlineAppRoot(
     LaunchedEffect(incomingUri) {
         val uri = incomingUri ?: return@LaunchedEffect
         onConsumeImportUri()
-        handleImport(uri)
+        handleImport(listOf(uri))
     }
 
     val showBottomBar = TOP_TABS.any { it.route == currentRoute }
@@ -284,8 +320,9 @@ fun SnowlineAppRoot(
                     importSuccess = importSuccess,
                     onDismissImportError = { importError = null },
                     onDismissImportSuccess = { importSuccess = null },
-                    onImportUri = ::handleImport,
-                    onOpenSession = { id -> navController.navigate("session/$id") }
+                    onImportUris = ::handleImport,
+                    onOpenSession = { id -> navController.navigate("session/$id") },
+                    importProgress = importProgress
                 )
             }
             composable(Tab.Track.route) {

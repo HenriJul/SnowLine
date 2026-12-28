@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -102,6 +103,9 @@ import com.snowline.skitracker.ui.theme.AlpineOrange
 import com.snowline.skitracker.ui.theme.LiftAmber
 import com.snowline.skitracker.util.Formatters
 import com.snowline.skitracker.util.SessionShareCardGenerator
+import com.snowline.skitracker.util.localizedActivityType
+import com.snowline.skitracker.util.localizedSnowCondition
+import com.snowline.skitracker.util.localizedWeatherTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -121,6 +125,7 @@ fun SessionDetailScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val appLang = LocalConfiguration.current.locales[0]?.language ?: Locale.getDefault().language
     val scope = rememberCoroutineScope()
     val liveState by TrackingStateBus.state.collectAsState()
 
@@ -139,7 +144,7 @@ fun SessionDetailScreen(
     var showTrimDialog by remember { mutableStateOf(false) }
     var isSharingCard by remember { mutableStateOf(false) }
 
-    LaunchedEffect(sessionId) {
+    LaunchedEffect(sessionId, appLang) {
         val loadedSession = sessionRepository.getSessionById(sessionId)
         session = loadedSession
         segments = sessionRepository.getSegments(sessionId)
@@ -156,14 +161,17 @@ fun SessionDetailScreen(
             } else null
         matchedResort = foundResort
         if (foundResort != null) {
-            resortBundle = resortOnlineRepository.fetchResortBundle(foundResort)
+            resortBundle = resortOnlineRepository.fetchResortBundle(foundResort, appLang)
         }
     }
 
     zoomMapUrl?.let { mapUrl ->
         ZoomableImageDialog(
             url = mapUrl,
-            title = "${matchedResort?.name ?: "Resort"} Official Ski Map",
+            title = stringResource(
+                R.string.resort_official_map_dialog_title,
+                matchedResort?.name ?: stringResource(R.string.resort_generic_name)
+            ),
             onDismiss = { zoomMapUrl = null }
         )
     }
@@ -240,7 +248,7 @@ fun SessionDetailScreen(
                     val newResort = resortId?.let { id -> allResorts.firstOrNull { it.id == id } }
                     if (newResort != null && newResort.id != matchedResort?.id) {
                         matchedResort = newResort
-                        resortBundle = resortOnlineRepository.fetchResortBundle(newResort)
+                        resortBundle = resortOnlineRepository.fetchResortBundle(newResort, appLang)
                     }
                 }
             }
@@ -270,13 +278,32 @@ fun SessionDetailScreen(
         )
     }
 
+    val skiDistanceM = remember(current?.descentDistance3dM, segments) {
+        val stored = current?.descentDistance3dM ?: 0f
+        if (stored > 0f) stored
+        else segments.filter { it.type == SegmentType.SKI_RUN }
+            .sumOf { it.distance3dM.toDouble() }.toFloat()
+    }
+    val liftDistanceM = remember(current?.ascentDistance3dM, segments) {
+        val stored = current?.ascentDistance3dM ?: 0f
+        if (stored > 0f) stored
+        else segments.filter { it.type == SegmentType.LIFT_RIDE }
+            .sumOf { it.distance3dM.toDouble() }.toFloat()
+    }
+
     fun shareSummaryCard() {
         val s = session ?: return
         if (isSharingCard) return
         isSharingCard = true
         scope.launch {
             runCatching {
-                val file = SessionShareCardGenerator.generate(context, s, points, unitSystem)
+                val file = SessionShareCardGenerator.generate(
+                    context = context,
+                    session = s,
+                    points = points,
+                    unitSystem = unitSystem,
+                    overrideSkiDistanceM = skiDistanceM.takeIf { it > 0f }
+                )
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "image/png"
@@ -352,17 +379,17 @@ fun SessionDetailScreen(
                 onClick = { showEditDialog = true },
                 enabled = current != null
             ) {
-                Icon(Icons.Rounded.Edit, contentDescription = "Edit ski day", tint = mutedColor)
+                Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.detail_cd_edit), tint = mutedColor)
             }
             if (points.size >= 4 && current?.isActive == false) {
                 IconButton(onClick = { showTrimDialog = true }) {
-                    Icon(Icons.Rounded.ContentCut, contentDescription = "Trim track tail", tint = mutedColor)
+                    Icon(Icons.Rounded.ContentCut, contentDescription = stringResource(R.string.detail_cd_trim), tint = mutedColor)
                 }
             }
             IconButton(
                 onClick = { showDeleteDialog = true }
             ) {
-                Icon(Icons.Rounded.Delete, contentDescription = "Delete session", tint = mutedColor)
+                Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.detail_cd_delete), tint = mutedColor)
             }
         }
 
@@ -408,7 +435,7 @@ fun SessionDetailScreen(
                         }
                         current.activityType?.takeIf { it.isNotBlank() }?.let { act ->
                             Text(
-                                text = act,
+                                text = localizedActivityType(act),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = primaryColor,
                                     fontWeight = FontWeight.Bold
@@ -421,7 +448,7 @@ fun SessionDetailScreen(
                         }
                         current.snowCondition?.takeIf { it.isNotBlank() }?.let { cond ->
                             Text(
-                                text = cond,
+                                text = localizedSnowCondition(cond),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = primaryColor,
                                     fontWeight = FontWeight.Bold
@@ -434,7 +461,7 @@ fun SessionDetailScreen(
                         }
                         current.weather?.takeIf { it.isNotBlank() }?.let { w ->
                             Text(
-                                text = w,
+                                text = localizedWeatherTag(w),
                                 style = MaterialTheme.typography.labelSmall.copy(color = mutedColor),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
@@ -491,20 +518,37 @@ fun SessionDetailScreen(
                     .height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                MetricCard(
-                    label = stringResource(R.string.metric_distance_3d),
-                    value = Formatters.formatDistance(current.totalDistance3dM, unitSystem),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    subtitle = if (current.descentDistance3dM > 0f) {
-                        stringResource(
-                            R.string.detail_dist_split_sub,
-                            Formatters.formatDistance(current.descentDistance3dM, unitSystem),
-                            Formatters.formatDistance(current.ascentDistance3dM, unitSystem)
+                if (skiDistanceM > 0f) {
+                    val subtitle = when {
+                        liftDistanceM > 0f && current.totalDistance3dM > 0f -> stringResource(
+                            R.string.detail_dist_lift_total_sub,
+                            Formatters.formatDistance(liftDistanceM, unitSystem),
+                            Formatters.formatDistance(current.totalDistance3dM, unitSystem)
                         )
-                    } else null
-                )
+                        current.totalDistance3dM > skiDistanceM + 10f -> stringResource(
+                            R.string.detail_dist_total_sub,
+                            Formatters.formatDistance(current.totalDistance3dM, unitSystem)
+                        )
+                        else -> null
+                    }
+                    MetricCard(
+                        label = stringResource(R.string.metric_ski_distance),
+                        value = Formatters.formatDistance(skiDistanceM, unitSystem),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        subtitle = subtitle
+                    )
+                } else {
+                    MetricCard(
+                        label = stringResource(R.string.metric_distance_3d),
+                        value = Formatters.formatDistance(current.totalDistance3dM, unitSystem),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        subtitle = null
+                    )
+                }
                 MetricCard(
                     label = stringResource(R.string.metric_runs_lifts),
                     value = "${current.runCount} / ${current.liftCount}",
@@ -672,7 +716,7 @@ fun SessionDetailScreen(
                             ) {
                                 CachedNetworkImage(
                                     url = mapImg,
-                                    contentDescription = "${resort.name} official trail map",
+                                    contentDescription = stringResource(R.string.resort_official_map_dialog_title, resort.name),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -1071,7 +1115,9 @@ private fun SegmentRow(
                     Text(
                         text = "${Formatters.formatTime(seg.startTimeMs)} · ${Formatters.formatDuration(seg.durationSec)} · ${
                             Formatters.formatDistance(seg.distance3dM, unitSystem)
-                        }" + if (isRun && seg.maxSlopeDeg > 0f) " · ${String.format(Locale.US, "%.0f", seg.maxSlopeDeg)}° max" else "",
+                        }" + if (isRun && seg.maxSlopeDeg > 0f) {
+                            stringResource(R.string.detail_segment_max_slope, String.format(Locale.US, "%.0f", seg.maxSlopeDeg))
+                        } else "",
                         style = MaterialTheme.typography.bodyMedium.copy(color = mutedColor)
                     )
                 }
@@ -1189,7 +1235,7 @@ private fun EditSessionDialog(
                         FilterChip(
                             selected = snowCondition == cond,
                             onClick = { snowCondition = if (snowCondition == cond) "" else cond },
-                            label = { Text(cond) }
+                            label = { Text(localizedSnowCondition(cond)) }
                         )
                     }
                 }
@@ -1202,7 +1248,7 @@ private fun EditSessionDialog(
                         FilterChip(
                             selected = activityType == act,
                             onClick = { activityType = if (activityType == act) "" else act },
-                            label = { Text(act) }
+                            label = { Text(localizedActivityType(act)) }
                         )
                     }
                 }
@@ -1215,7 +1261,7 @@ private fun EditSessionDialog(
                         FilterChip(
                             selected = weather == w,
                             onClick = { weather = if (weather == w) "" else w },
-                            label = { Text(w) }
+                            label = { Text(localizedWeatherTag(w)) }
                         )
                     }
                 }

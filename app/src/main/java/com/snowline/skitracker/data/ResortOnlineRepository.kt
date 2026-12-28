@@ -22,6 +22,33 @@ data class DailyForecast(
     val tempMinC: Float
 )
 
+enum class WeatherCondition {
+    CLEAR,
+    PARTLY_CLOUDY,
+    OVERCAST,
+    FOG,
+    DRIZZLE,
+    RAIN,
+    SNOWING,
+    SHOWERS,
+    SNOW_SHOWERS,
+    THUNDERSTORM,
+    VARIABLE
+}
+
+enum class SnowQuality {
+    COLD_DRY,
+    FIRM_SUMMIT_SOFT_BASE,
+    WARM_SPRING,
+    PACKED_WINTER
+}
+
+enum class WeatherSource {
+    BLENDED,
+    MET_NORWAY,
+    OPEN_METEO
+}
+
 /**
  * Blended multi-model alpine weather combining **MET Norway (Locationforecast 2.0 / Yr.no)**
  * and **Open-Meteo Dual-Elevation (Base & Summit)** with zero API keys required.
@@ -38,10 +65,10 @@ data class MountainWeather(
     val freshSnow72hCm: Float,
     val cloudCoverPct: Int?,
     val seaLevelPressureHpa: Float?,
-    val conditionLabel: String,
-    val snowQualityLabel: String,
+    val condition: WeatherCondition,
+    val snowQuality: SnowQuality,
     val isWindHoldRisk: Boolean,
-    val sourceLabel: String,
+    val source: WeatherSource,
     val forecast: List<DailyForecast>
 )
 
@@ -114,11 +141,6 @@ class ResortOnlineRepository {
 
     suspend fun fetchWeatherOnly(resort: Resort): MountainWeather? = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        bundleCache[resort.id]?.let { cached ->
-            if (now - cached.fetchedAtMs < cacheTtlMs && cached.weather != null) {
-                return@withContext cached.weather
-            }
-        }
         weatherCache[resort.id]?.let { (ts, weather) ->
             if (now - ts < cacheTtlMs) {
                 return@withContext weather
@@ -129,7 +151,11 @@ class ResortOnlineRepository {
         fetched
     }
 
-    suspend fun searchGlobalResorts(query: String): List<Resort> = withContext(Dispatchers.IO) {
+    suspend fun searchGlobalResorts(
+        query: String,
+        languageCode: String = Locale.getDefault().language
+    ): List<Resort> = withContext(Dispatchers.IO) {
+        val lang = languageCode.lowercase(Locale.ROOT).take(2).ifBlank { "en" }
         val trimmed = query.trim()
         if (trimmed.length < 2) return@withContext emptyList()
         val encoded = URLEncoder.encode(trimmed, "UTF-8")
@@ -144,8 +170,9 @@ class ResortOnlineRepository {
                 val name = props.optString("name").takeIf { it.isNotBlank() } ?: continue
                 val id = props.optString("id").takeIf { it.isNotBlank() } ?: continue
                 val (lat, lon) = extractCentroid(feat.optJSONObject("geometry")) ?: continue
-                val place = props.optJSONArray("places")?.optJSONObject(0)
-                    ?.optJSONObject("localized")?.optJSONObject("en")
+                val localizedPlaces = props.optJSONArray("places")?.optJSONObject(0)
+                    ?.optJSONObject("localized")
+                val place = localizedPlaces?.optJSONObject(lang) ?: localizedPlaces?.optJSONObject("en")
                 val country = place?.optString("country").orEmpty().ifBlank { "Global" }
                 val region = place?.optString("region").orEmpty()
                 val stats = parseOpenSkiMapStats(props)
@@ -181,24 +208,31 @@ class ResortOnlineRepository {
         }.getOrDefault(emptyList())
     }
 
-    suspend fun fetchResortBundle(resort: Resort): ResortOnlineBundle = withContext(Dispatchers.IO) {
-        bundleCache[resort.id]?.let { cached ->
-            if (System.currentTimeMillis() - cached.fetchedAtMs < cacheTtlMs) {
+    suspend fun fetchResortBundle(
+        resort: Resort,
+        languageCode: String = Locale.getDefault().language
+    ): ResortOnlineBundle = withContext(Dispatchers.IO) {
+        val lang = languageCode.lowercase(Locale.ROOT).take(2).ifBlank { "en" }
+        val cacheKey = "${resort.id}_$lang"
+        val now = System.currentTimeMillis()
+        bundleCache[cacheKey]?.let { cached ->
+            if (now - cached.fetchedAtMs < cacheTtlMs) {
                 return@withContext cached
             }
         }
 
         val bundle = coroutineScope {
-            val weatherDef = async { runCatching { fetchBlendedWeather(resort) }.getOrNull() }
+            val cachedWeather = weatherCache[resort.id]?.takeIf { now - it.first < cacheTtlMs }?.second
+            val weatherDef = async { cachedWeather ?: runCatching { fetchBlendedWeather(resort) }.getOrNull() }
             val osmDef = async { runCatching { fetchOpenSkiMapDetails(resort) }.getOrNull() }
-            val wikiDef = async { runCatching { fetchWikipediaSummary(resort) }.getOrDefault(null to null) }
+            val wikiDef = async { runCatching { fetchWikipediaSummary(resort, lang) }.getOrDefault(null to null) }
             val mapImgDef = async {
                 resort.officialMapImageUrl
                     ?: runCatching { fetchCommonsTrailMapImage(resort) }.getOrNull()
             }
 
             val weather = weatherDef.await()
-            if (weather != null) {
+            if (weather != null && cachedWeather == null) {
                 weatherCache[resort.id] = System.currentTimeMillis() to weather
             }
             val openSkiMap = osmDef.await()
@@ -226,7 +260,7 @@ class ResortOnlineRepository {
                 openSkiMapUrl = openSkiMapUrl
             )
         }
-        bundleCache[resort.id] = bundle
+        bundleCache[cacheKey] = bundle
         bundle
     }
 
@@ -260,16 +294,16 @@ class ResortOnlineRepository {
         val fresh72h = forecast.take(3).sumOf { it.snowfallCm.toDouble() }.toFloat()
         val freezeLevel = om?.freezingLevelM
         val snowQuality = classifySnowQuality(freezeLevel, resort.baseElevationM, resort.summitElevationM, baseTemp, summitTemp)
-        val sourceLabel = when {
-            om != null && met != null -> "MET Norway + Open-Meteo"
-            met != null -> "MET Norway (Yr.no)"
-            else -> "Open-Meteo (Base/Summit)"
+        val source = when {
+            om != null && met != null -> WeatherSource.BLENDED
+            met != null -> WeatherSource.MET_NORWAY
+            else -> WeatherSource.OPEN_METEO
         }
-        val condLabel = when {
-            om != null -> wmoLabel(om.weatherCode)
-            (met?.cloudCoverPct ?: 0) >= 75 -> "Overcast"
-            (met?.cloudCoverPct ?: 0) >= 35 -> "Partly cloudy"
-            else -> "Clear"
+        val condition = when {
+            om != null -> wmoCondition(om.weatherCode)
+            (met?.cloudCoverPct ?: 0) >= 75 -> WeatherCondition.OVERCAST
+            (met?.cloudCoverPct ?: 0) >= 35 -> WeatherCondition.PARTLY_CLOUDY
+            else -> WeatherCondition.CLEAR
         }
 
         MountainWeather(
@@ -284,10 +318,10 @@ class ResortOnlineRepository {
             freshSnow72hCm = fresh72h,
             cloudCoverPct = met?.cloudCoverPct,
             seaLevelPressureHpa = met?.seaLevelPressureHpa,
-            conditionLabel = condLabel,
-            snowQualityLabel = snowQuality,
+            condition = condition,
+            snowQuality = snowQuality,
             isWindHoldRisk = gustsKmh >= 60f || windKmh >= 45f,
-            sourceLabel = sourceLabel,
+            source = source,
             forecast = forecast
         )
     }
@@ -428,12 +462,12 @@ class ResortOnlineRepository {
         summitElevM: Int,
         baseTempC: Float,
         summitTempC: Float
-    ): String = when {
-        freezingLevelM != null && summitElevM > 0 && freezingLevelM < baseElevM -> "Cold & dry snow"
-        freezingLevelM != null && summitElevM > 0 && freezingLevelM <= summitElevM -> "Firm summit · soft base"
-        summitTempC <= -4f && baseTempC <= 0f -> "Cold & dry snow"
-        baseTempC > 2f -> "Warm / spring snow"
-        else -> "Packed winter snow"
+    ): SnowQuality = when {
+        freezingLevelM != null && summitElevM > 0 && freezingLevelM < baseElevM -> SnowQuality.COLD_DRY
+        freezingLevelM != null && summitElevM > 0 && freezingLevelM <= summitElevM -> SnowQuality.FIRM_SUMMIT_SOFT_BASE
+        summitTempC <= -4f && baseTempC <= 0f -> SnowQuality.COLD_DRY
+        baseTempC > 2f -> SnowQuality.WARM_SPRING
+        else -> SnowQuality.PACKED_WINTER
     }
 
     private fun estimateWindChill(tempC: Float, windKmh: Float): Float {
@@ -527,14 +561,25 @@ class ResortOnlineRepository {
         )
     }
 
-    private fun fetchWikipediaSummary(resort: Resort): Pair<String?, String?> {
-        val candidates = listOf(
-            resort.name.substringBefore(",").trim(),
-            "${resort.name.substringBefore(",").trim()} ski resort"
-        )
-        for (title in candidates) {
+    private fun fetchWikipediaSummary(resort: Resort, languageCode: String): Pair<String?, String?> {
+        val cleanName = resort.name.substringBefore(",").trim()
+        val queries = if (languageCode == "de") {
+            listOf(
+                "de" to cleanName,
+                "de" to "$cleanName (Skigebiet)",
+                "de" to "Skigebiet $cleanName",
+                "en" to cleanName,
+                "en" to "$cleanName ski resort"
+            )
+        } else {
+            listOf(
+                "en" to cleanName,
+                "en" to "$cleanName ski resort"
+            )
+        }
+        for ((hostLang, title) in queries) {
             val slug = URLEncoder.encode(title.replace(' ', '_'), "UTF-8")
-            val body = httpGet("https://en.wikipedia.org/api/rest_v1/page/summary/$slug") ?: continue
+            val body = httpGet("https://$hostLang.wikipedia.org/api/rest_v1/page/summary/$slug") ?: continue
             val json = runCatching { JSONObject(body) }.getOrNull() ?: continue
             if (json.optString("type") == "disambiguation") continue
             val extract = json.optString("extract").takeIf { it.isNotBlank() }
@@ -616,18 +661,18 @@ class ResortOnlineRepository {
         return base to summit
     }
 
-    private fun wmoLabel(code: Int): String = when (code) {
-        0 -> "Clear"
-        1, 2 -> "Partly cloudy"
-        3 -> "Overcast"
-        45, 48 -> "Fog / Rime"
-        51, 53, 55 -> "Drizzle"
-        61, 63, 65 -> "Rain"
-        71, 73, 75, 77 -> "Snowing"
-        80, 81, 82 -> "Showers"
-        85, 86 -> "Snow showers"
-        95, 96, 99 -> "Thunderstorm"
-        else -> "Variable"
+    private fun wmoCondition(code: Int): WeatherCondition = when (code) {
+        0 -> WeatherCondition.CLEAR
+        1, 2 -> WeatherCondition.PARTLY_CLOUDY
+        3 -> WeatherCondition.OVERCAST
+        45, 48 -> WeatherCondition.FOG
+        51, 53, 55 -> WeatherCondition.DRIZZLE
+        61, 63, 65 -> WeatherCondition.RAIN
+        71, 73, 75, 77 -> WeatherCondition.SNOWING
+        80, 81, 82 -> WeatherCondition.SHOWERS
+        85, 86 -> WeatherCondition.SNOW_SHOWERS
+        95, 96, 99 -> WeatherCondition.THUNDERSTORM
+        else -> WeatherCondition.VARIABLE
     }
 
     private fun slugify(name: String): String =

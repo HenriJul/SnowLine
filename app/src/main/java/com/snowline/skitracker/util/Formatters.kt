@@ -48,8 +48,20 @@ object Formatters {
         else String.format(Locale.US, "%02d:%02d", m, s)
     }
 
-    fun formatDate(timestampMs: Long): String =
-        SimpleDateFormat("EEE, MMM d, yyyy", Locale.getDefault()).format(Date(timestampMs))
+    fun formatDate(timestampMs: Long): String {
+        val locale = Locale.getDefault()
+        val pattern = if (locale.language == "de") "EEE, d. MMM yyyy" else "EEE, MMM d, yyyy"
+        return SimpleDateFormat(pattern, locale).format(Date(timestampMs))
+    }
+
+    fun formatForecastDate(isoDate: String): String {
+        val parsed = runCatching {
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(isoDate)
+        }.getOrNull() ?: return isoDate.takeLast(5)
+        val locale = Locale.getDefault()
+        val pattern = if (locale.language == "de") "dd.MM." else "MM/dd"
+        return SimpleDateFormat(pattern, locale).format(parsed)
+    }
 
     fun formatTime(timestampMs: Long): String =
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestampMs))

@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +76,12 @@ import com.snowline.skitracker.ui.theme.PisteGreen
 import com.snowline.skitracker.ui.theme.PisteRed
 import com.snowline.skitracker.ui.theme.SuccessMint
 import com.snowline.skitracker.util.Formatters
+import com.snowline.skitracker.util.localizedCountry
+import com.snowline.skitracker.util.localizedDayPassPrice
+import com.snowline.skitracker.util.localizedResortStatus
+import com.snowline.skitracker.util.localizedSnowQuality
+import com.snowline.skitracker.util.localizedWeatherCondition
+import com.snowline.skitracker.util.localizedWeatherSource
 import java.util.Locale
 
 /**
@@ -96,8 +103,9 @@ fun ResortDetailScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var bundle by remember(resort.id) { mutableStateOf<ResortOnlineBundle?>(null) }
-    var loading by remember(resort.id) { mutableStateOf(true) }
+    val appLang = LocalConfiguration.current.locales[0]?.language ?: Locale.getDefault().language
+    var bundle by remember(resort.id, appLang) { mutableStateOf<ResortOnlineBundle?>(null) }
+    var loading by remember(resort.id, appLang) { mutableStateOf(true) }
     var zoomMapUrl by remember { mutableStateOf<String?>(null) }
     val offlineRegions by offlineMapManager.regions.collectAsState()
     val offlineState = offlineRegions[resort.id]
@@ -106,10 +114,10 @@ fun ResortDetailScreen(
         sessions.filter { it.resortId == resort.id }
     }
 
-    LaunchedEffect(resort.id) {
+    LaunchedEffect(resort.id, appLang) {
         offlineMapManager.refreshRegions()
         loading = true
-        bundle = onlineRepository.fetchResortBundle(resort)
+        bundle = onlineRepository.fetchResortBundle(resort, appLang)
         loading = false
     }
 
@@ -122,7 +130,7 @@ fun ResortDetailScreen(
     zoomMapUrl?.let { mapUrl ->
         ZoomableImageDialog(
             url = mapUrl,
-            title = "${resort.name} Official Ski Map",
+            title = stringResource(R.string.resort_official_map_dialog_title, resort.name),
             onDismiss = { zoomMapUrl = null }
         )
     }
@@ -147,11 +155,12 @@ fun ResortDetailScreen(
             }
             Column(Modifier.weight(1f)) {
                 Text(resort.name, style = MaterialTheme.typography.titleLarge)
+                val countryLabel = localizedCountry(resort.country)
                 Text(
                     buildString {
                         if (!resort.parentArea.isNullOrBlank()) append("${resort.parentArea} · ")
                         if (resort.region.isNotBlank()) append("${resort.region}, ")
-                        append(resort.country)
+                        append(countryLabel)
                     },
                     style = MaterialTheme.typography.bodyMedium.copy(color = mutedColor)
                 )
@@ -206,7 +215,7 @@ fun ResortDetailScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                    subtitle = bundle?.openSkiMap?.status?.replaceFirstChar { it.uppercase() }
+                    subtitle = localizedResortStatus(bundle?.openSkiMap?.status)
                 )
             }
         }
@@ -256,7 +265,7 @@ fun ResortDetailScreen(
                                         val mb = offlineState.sizeBytes / (1024f * 1024f)
                                         stringResource(R.string.resort_offline_downloading, pct, mb)
                                     }
-                                    offlineState?.error != null -> "Error: ${offlineState.error}"
+                                    offlineState?.error != null -> stringResource(R.string.resort_error_prefix, offlineState.error)
                                     else -> stringResource(R.string.resort_offline_hint)
                                 },
                                 style = MaterialTheme.typography.bodySmall.copy(color = mutedColor)
@@ -308,11 +317,14 @@ fun ResortDetailScreen(
                         )
                     )
                     Text(
-                        "${matchingSessions.size} day(s)  ·  $totalRuns runs  ·  ${
-                            Formatters.formatVertical(totalVert, unitSystem)
-                        } vert  ·  PB ${Formatters.formatSpeed(maxSpd, unitSystem, 1)} ${
+                        stringResource(
+                            R.string.resort_passport_stats_line,
+                            matchingSessions.size,
+                            totalRuns,
+                            Formatters.formatVertical(totalVert, unitSystem),
+                            Formatters.formatSpeed(maxSpd, unitSystem, 1),
                             Formatters.speedUnit(unitSystem)
-                        }",
+                        ),
                         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
                     )
                 }
@@ -348,7 +360,7 @@ fun ResortDetailScreen(
                             )
                         }
                         Text(
-                            "${w.conditionLabel} · ${w.sourceLabel}",
+                            "${localizedWeatherCondition(w.condition)} · ${localizedWeatherSource(w.source)}",
                             style = MaterialTheme.typography.labelSmall.copy(color = mutedColor)
                         )
                     }
@@ -366,7 +378,7 @@ fun ResortDetailScreen(
                                 .padding(horizontal = 12.dp, vertical = 9.dp)
                         ) {
                             Text(
-                                "SUMMIT (${resort.summitElevationM} m)",
+                                stringResource(R.string.resort_weather_summit, resort.summitElevationM),
                                 style = MaterialTheme.typography.labelSmall.copy(color = mutedColor)
                             )
                             Text(
@@ -374,7 +386,7 @@ fun ResortDetailScreen(
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
-                                String.format(Locale.US, "Feels %.0f°C", w.summitFeelsLikeC),
+                                stringResource(R.string.resort_weather_feels_like, w.summitFeelsLikeC),
                                 style = MaterialTheme.typography.labelSmall.copy(color = mutedColor)
                             )
                         }
@@ -386,7 +398,7 @@ fun ResortDetailScreen(
                                 .padding(horizontal = 12.dp, vertical = 9.dp)
                         ) {
                             Text(
-                                "BASE (${resort.baseElevationM} m)",
+                                stringResource(R.string.resort_weather_base, resort.baseElevationM),
                                 style = MaterialTheme.typography.labelSmall.copy(color = mutedColor)
                             )
                             Text(
@@ -394,7 +406,7 @@ fun ResortDetailScreen(
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
-                                String.format(Locale.US, "Feels %.0f°C", w.baseFeelsLikeC),
+                                stringResource(R.string.resort_weather_feels_like, w.baseFeelsLikeC),
                                 style = MaterialTheme.typography.labelSmall.copy(color = mutedColor)
                             )
                         }
@@ -403,16 +415,16 @@ fun ResortDetailScreen(
                     // Wind, Freezing Level & Fresh Snow strip
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         WeatherStat(
-                            label = if (w.isWindHoldRisk) "Wind (Hold Risk)" else "Wind / Gusts",
+                            label = if (w.isWindHoldRisk) stringResource(R.string.resort_weather_wind_hold) else stringResource(R.string.resort_weather_wind_gusts),
                             value = String.format(Locale.US, "%.0f / %.0f km/h", w.windKmh, w.windGustsKmh),
                             valueColor = if (w.isWindHoldRisk) ColdWarningAmber else MaterialTheme.colorScheme.onSurface
                         )
                         WeatherStat(
-                            label = "Freeze Level",
+                            label = stringResource(R.string.resort_weather_freeze_level),
                             value = w.freezingLevelM?.let { "$it m" } ?: "--"
                         )
                         WeatherStat(
-                            label = "72h Snow",
+                            label = stringResource(R.string.resort_weather_snow_72h),
                             value = String.format(Locale.US, "+%.0f cm", w.freshSnow72hCm),
                             valueColor = if (w.freshSnow72hCm > 0f) primaryColor else MaterialTheme.colorScheme.onSurface
                         )
@@ -424,7 +436,11 @@ fun ResortDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "${w.snowQualityLabel} · Natural snow: ${w.snowDepthCm} cm (excl. snowmaking)",
+                            stringResource(
+                                R.string.resort_weather_snow_line,
+                                localizedSnowQuality(w.snowQuality),
+                                w.snowDepthCm
+                            ),
                             style = MaterialTheme.typography.labelSmall.copy(color = mutedColor),
                             modifier = Modifier.weight(1f)
                         )
@@ -444,7 +460,7 @@ fun ResortDetailScreen(
                             w.forecast.forEach { d ->
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        d.date.takeLast(5),
+                                        Formatters.formatForecastDate(d.date),
                                         style = MaterialTheme.typography.labelSmall.copy(color = mutedColor)
                                     )
                                     Text(
@@ -469,7 +485,7 @@ fun ResortDetailScreen(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Official Live Snow Report")
+                            Text(stringResource(R.string.resort_btn_snow_report))
                         }
                     }
                 }
@@ -491,7 +507,7 @@ fun ResortDetailScreen(
                 ) {
                     Icon(Icons.Rounded.ConfirmationNumber, null, tint = AlpineOrange, modifier = Modifier.size(18.dp))
                     Text(
-                        "LIFT PASS PRICES",
+                        stringResource(R.string.resort_prices_header),
                         style = MaterialTheme.typography.labelMedium.copy(
                             color = AlpineOrange,
                             fontWeight = FontWeight.Bold
@@ -499,11 +515,12 @@ fun ResortDetailScreen(
                     )
                 }
                 Text(
-                    resort.dayPassPrice ?: "Check Skiresort.com for current season pricing",
+                    resort.dayPassPrice?.let { localizedDayPassPrice(it) }
+                        ?: stringResource(R.string.resort_prices_fallback),
                     style = MaterialTheme.typography.headlineMedium
                 )
                 Text(
-                    "Reference adult 1-day pass. Check official site or Skiresort.com for seasonal & dynamic rates.",
+                    stringResource(R.string.resort_prices_disclaimer),
                     style = MaterialTheme.typography.bodyMedium.copy(color = mutedColor)
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -514,7 +531,7 @@ fun ResortDetailScreen(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Live Prices")
+                            Text(stringResource(R.string.resort_btn_live_prices))
                         }
                     }
                     val web = bundle?.openSkiMap?.officialWebsite ?: resort.websiteUrl
@@ -525,7 +542,7 @@ fun ResortDetailScreen(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Website")
+                            Text(stringResource(R.string.resort_btn_website))
                         }
                     }
                 }
@@ -539,10 +556,10 @@ fun ResortDetailScreen(
         } else if (resort.slopesKm != null || resort.liftsCount != null) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 resort.slopesKm?.let {
-                    MetricCard(label = "Slopes", value = "$it km", modifier = Modifier.weight(1f))
+                    MetricCard(label = stringResource(R.string.resort_metric_slopes), value = "$it km", modifier = Modifier.weight(1f))
                 }
                 resort.liftsCount?.let {
-                    MetricCard(label = "Lifts", value = "$it", modifier = Modifier.weight(1f))
+                    MetricCard(label = stringResource(R.string.resort_metric_lifts), value = "$it", modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -562,7 +579,7 @@ fun ResortDetailScreen(
                 ) {
                     Icon(Icons.Rounded.Map, null, tint = primaryColor, modifier = Modifier.size(18.dp))
                     Text(
-                        "OFFICIAL SKI RESORT MAP",
+                        stringResource(R.string.resort_map_header),
                         style = MaterialTheme.typography.labelMedium.copy(
                             color = primaryColor,
                             fontWeight = FontWeight.Bold
@@ -581,7 +598,7 @@ fun ResortDetailScreen(
                     ) {
                         CachedNetworkImage(
                             url = mapImg,
-                            contentDescription = "${resort.name} official trail map",
+                            contentDescription = stringResource(R.string.resort_official_map_dialog_title, resort.name),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -596,7 +613,7 @@ fun ResortDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(Icons.Rounded.ZoomIn, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                            Text("Tap to zoom", style = MaterialTheme.typography.labelSmall.copy(color = Color.White))
+                            Text(stringResource(R.string.resort_tap_to_zoom), style = MaterialTheme.typography.labelSmall.copy(color = Color.White))
                         }
                     }
                 }
@@ -607,7 +624,7 @@ fun ResortDetailScreen(
                             onClick = { openUrl(url) },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Trail Map")
+                            Text(stringResource(R.string.resort_btn_trail_map))
                         }
                     }
                     bundle?.officialMapPageUrl?.let { url ->
@@ -643,7 +660,7 @@ fun ResortDetailScreen(
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "ABOUT",
+                        stringResource(R.string.resort_about_header),
                         style = MaterialTheme.typography.labelMedium.copy(
                             color = primaryColor,
                             fontWeight = FontWeight.Bold
@@ -682,14 +699,14 @@ private fun OpenSkiMapStatsCard(osm: OpenSkiMapDetails) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    "PISTES & LIFTS (OPENSKIMAP)",
+                    stringResource(R.string.resort_osm_header),
                     style = MaterialTheme.typography.labelMedium.copy(
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
                 )
                 Text(
-                    "${String.format(Locale.US, "%.0f", osm.totalRunKm)} km · ${osm.totalLifts} lifts",
+                    stringResource(R.string.resort_osm_totals, osm.totalRunKm, osm.totalLifts),
                     style = MaterialTheme.typography.labelMedium.copy(color = SuccessMint)
                 )
             }
@@ -717,10 +734,10 @@ private fun OpenSkiMapStatsCard(osm: OpenSkiMapDetails) {
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                DiffCount("Green", osm.green.count, osm.green.lengthKm, PisteGreen)
-                DiffCount("Blue", osm.blue.count, osm.blue.lengthKm, PisteBlue)
-                DiffCount("Red", osm.red.count, osm.red.lengthKm, PisteRed)
-                DiffCount("Black", osm.black.count, osm.black.lengthKm, PisteBlack)
+                DiffCount(stringResource(R.string.piste_green), osm.green.count, osm.green.lengthKm, PisteGreen)
+                DiffCount(stringResource(R.string.piste_blue), osm.blue.count, osm.blue.lengthKm, PisteBlue)
+                DiffCount(stringResource(R.string.piste_red), osm.red.count, osm.red.lengthKm, PisteRed)
+                DiffCount(stringResource(R.string.piste_black), osm.black.count, osm.black.lengthKm, PisteBlack)
             }
         }
     }

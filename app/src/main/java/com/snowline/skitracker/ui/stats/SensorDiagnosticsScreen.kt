@@ -27,9 +27,8 @@ import androidx.compose.ui.unit.dp
 import com.snowline.skitracker.R
 import com.snowline.skitracker.service.LiveTrackingState
 import com.snowline.skitracker.ui.theme.ColdWarningAmber
-import com.snowline.skitracker.ui.theme.GlacierCyan
-import com.snowline.skitracker.ui.theme.MistGray
 import com.snowline.skitracker.ui.theme.SuccessMint
+import com.snowline.skitracker.util.localizedPowerProfile
 import java.util.Locale
 
 @Composable
@@ -56,42 +55,53 @@ fun SensorDiagnosticsScreen(
         }
 
         DiagCard(stringResource(R.string.diag_card_gnss)) {
-            DiagRow("Satellites used / visible", "${h.gnssSatellitesUsed} / ${h.gnssSatellitesVisible}")
-            DiagRow("Horizontal accuracy", if (h.gnssAccuracyM.isNaN()) "--" else String.format(Locale.US, "±%.1f m", h.gnssAccuracyM))
-            DiagRow("WGS84 -> MSL geoid offset", String.format(Locale.US, "%.1f m", h.geoidOffsetM))
-            DiagRow("Active GNSS interval", "${h.activeGnssIntervalMs} ms (${liveState.powerProfileName})")
-            DiagRow("Rejected multipath spikes", "${h.rejectedFixesCount}")
+            DiagRow(stringResource(R.string.diag_satellites), "${h.gnssSatellitesUsed} / ${h.gnssSatellitesVisible}")
+            DiagRow(stringResource(R.string.diag_horizontal_accuracy), if (h.gnssAccuracyM.isNaN()) "--" else String.format(Locale.US, "±%.1f m", h.gnssAccuracyM))
+            DiagRow(stringResource(R.string.diag_geoid_offset), String.format(Locale.US, "%.1f m", h.geoidOffsetM))
+            DiagRow(stringResource(R.string.diag_gnss_interval), "${h.activeGnssIntervalMs} ms (${localizedPowerProfile(liveState.powerProfileName)})")
+            DiagRow(stringResource(R.string.diag_rejected_fixes), "${h.rejectedFixesCount}")
         }
 
         DiagCard(stringResource(R.string.diag_card_baro)) {
-            DiagRow("Hardware barometer", if (h.hasBarometer) "Available" else "Fallback (GNSS Kalman)", if (h.hasBarometer) SuccessMint else ColdWarningAmber)
-            DiagRow("Current pressure", if (h.baroPressureHpa.isNaN()) "--" else String.format(Locale.US, "%.2f hPa", h.baroPressureHpa))
-            DiagRow("Adaptive sea-level p₀", String.format(Locale.US, "%.2f hPa", h.seaLevelPressureHpa))
-            DiagRow("Fused MSL altitude", if (h.fusedAltitudeM.isNaN()) "--" else String.format(Locale.US, "%.1f m", h.fusedAltitudeM))
+            DiagRow(
+                stringResource(R.string.diag_hw_baro),
+                stringResource(if (h.hasBarometer) R.string.diag_available else R.string.diag_baro_fallback),
+                if (h.hasBarometer) SuccessMint else ColdWarningAmber
+            )
+            DiagRow(stringResource(R.string.diag_pressure), if (h.baroPressureHpa.isNaN()) "--" else String.format(Locale.US, "%.2f hPa", h.baroPressureHpa))
+            DiagRow(stringResource(R.string.diag_sea_level_p0), String.format(Locale.US, "%.2f hPa", h.seaLevelPressureHpa))
+            DiagRow(stringResource(R.string.diag_fused_alt), if (h.fusedAltitudeM.isNaN()) "--" else String.format(Locale.US, "%.1f m", h.fusedAltitudeM))
         }
 
         DiagCard(stringResource(R.string.diag_card_imu)) {
-            DiagRow("Rotation vector", boolText(h.hasRotationVector), boolColor(h.hasRotationVector))
-            DiagRow("Gyroscope", boolText(h.hasGyroscope), boolColor(h.hasGyroscope))
-            DiagRow("Significant motion wake", boolText(h.hasSignificantMotion), boolColor(h.hasSignificantMotion))
-            DiagRow("Vibration RMS (2s)", String.format(Locale.US, "%.2f m/s²", h.imuVibrationRms))
-            DiagRow("Lateral turn G-force", String.format(Locale.US, "%.2f G", h.imuLateralG))
+            DiagRow(stringResource(R.string.diag_rot_vector), boolText(h.hasRotationVector), boolColor(h.hasRotationVector))
+            DiagRow(stringResource(R.string.diag_gyroscope), boolText(h.hasGyroscope), boolColor(h.hasGyroscope))
+            DiagRow(stringResource(R.string.diag_sig_motion), boolText(h.hasSignificantMotion), boolColor(h.hasSignificantMotion))
+            DiagRow(stringResource(R.string.diag_vibration), String.format(Locale.US, "%.2f m/s²", h.imuVibrationRms))
+            DiagRow(stringResource(R.string.diag_lateral_g), String.format(Locale.US, "%.2f G", h.imuLateralG))
         }
 
         DiagCard(stringResource(R.string.diag_card_mag)) {
-            DiagRow("Compass norm", String.format(Locale.US, "%.1f µT", h.magneticFieldUt))
+            DiagRow(stringResource(R.string.diag_compass_norm), String.format(Locale.US, "%.1f µT", h.magneticFieldUt))
             DiagRow(
-                "Magnetic interference",
-                if (h.magneticInterference) "Lift/pole detected" else "Clean",
+                stringResource(R.string.diag_mag_interference),
+                stringResource(if (h.magneticInterference) R.string.diag_mag_lift_detected else R.string.diag_mag_clean),
                 if (h.magneticInterference) ColdWarningAmber else SuccessMint
             )
-            DiagRow("Battery level", "${h.batteryPercent}%" + if (h.isCharging) " (Charging)" else "")
             DiagRow(
-                "Battery temperature",
+                stringResource(R.string.diag_battery_level),
+                "${h.batteryPercent}%" + if (h.isCharging) stringResource(R.string.diag_charging_suffix) else ""
+            )
+            DiagRow(
+                stringResource(R.string.diag_battery_temp),
                 String.format(Locale.US, "%.1f °C", h.batteryTempC),
                 if (h.batteryTempC <= 2f) ColdWarningAmber else SuccessMint
             )
-            DiagRow("Offline ski resort index", "$resortCountIndexed resorts loaded", MaterialTheme.colorScheme.primary)
+            DiagRow(
+                stringResource(R.string.diag_resort_index),
+                stringResource(R.string.diag_resorts_loaded, resortCountIndexed),
+                MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
@@ -132,5 +142,6 @@ private fun DiagRow(label: String, value: String, valueColor: Color = MaterialTh
     }
 }
 
-private fun boolText(ok: Boolean) = if (ok) "Available" else "Missing"
+@Composable
+private fun boolText(ok: Boolean) = stringResource(if (ok) R.string.diag_available else R.string.diag_missing)
 private fun boolColor(ok: Boolean) = if (ok) SuccessMint else ColdWarningAmber

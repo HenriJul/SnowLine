@@ -8,6 +8,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
+import java.util.TimeZone
 
 class AppLogicTest {
 
@@ -53,5 +55,27 @@ class AppLogicTest {
         assertEquals("3,281 ft", Formatters.formatVertical(1000f, UnitSystem.IMPERIAL))
         assertEquals("2.50 km", Formatters.formatDistance(2500f, UnitSystem.METRIC))
         assertEquals("1:02:03", Formatters.formatDuration(3723L))
+    }
+
+    @Test
+    fun formatDateAndForecastDateRespectGermanAndEnglishLocales() {
+        val prevLocale = Locale.getDefault()
+        val prevTz = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            val dec25 = 1_451_001_600_000L // 2015-12-25T00:00:00Z
+
+            Locale.setDefault(Locale.GERMAN)
+            assertEquals("25.12.", Formatters.formatForecastDate("2015-12-25"))
+            assertTrue(Formatters.formatDate(dec25).contains("25."))
+            assertTrue(Formatters.formatDate(dec25).contains("2015"))
+
+            Locale.setDefault(Locale.US)
+            assertEquals("12/25", Formatters.formatForecastDate("2015-12-25"))
+            assertTrue(Formatters.formatDate(dec25).contains("Dec 25, 2015"))
+        } finally {
+            Locale.setDefault(prevLocale)
+            TimeZone.setDefault(prevTz)
+        }
     }
 }

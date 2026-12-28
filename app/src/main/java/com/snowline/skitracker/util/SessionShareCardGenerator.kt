@@ -14,11 +14,13 @@ import androidx.core.graphics.ColorUtils
 import com.snowline.engine.model.ActivityState
 import com.snowline.engine.model.SkiSession
 import com.snowline.engine.model.TrackPoint
+import com.snowline.skitracker.R
 import com.snowline.skitracker.data.UnitSystem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 
 /**
  * Renders a crisp 1080×1350 PNG ski-day summary card featuring resort, date,
@@ -33,7 +35,8 @@ object SessionShareCardGenerator {
         context: Context,
         session: SkiSession,
         points: List<TrackPoint>,
-        unitSystem: UnitSystem
+        unitSystem: UnitSystem,
+        overrideSkiDistanceM: Float? = null
     ): File = withContext(Dispatchers.Default) {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -80,7 +83,9 @@ object SessionShareCardGenerator {
 
         val dateStr = buildString {
             append(Formatters.formatDate(session.startTimeMs))
-            if (!session.snowCondition.isNullOrBlank()) append("  ·  ${session.snowCondition}")
+            if (!session.snowCondition.isNullOrBlank()) {
+                append("  ·  ${LocalizedLabels.snowCondition(context, session.snowCondition!!)}")
+            }
             if (!session.gear.isNullOrBlank()) append("  ·  ${session.gear}")
         }
         val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -100,7 +105,7 @@ object SessionShareCardGenerator {
         }
         canvas.drawRoundRect(mapRect, 32f, 32f, cardFill)
         canvas.drawRoundRect(mapRect, 32f, 32f, cardStroke)
-        drawTrackOutline(canvas, mapRect, points)
+        drawTrackOutline(context, canvas, mapRect, points)
 
         // 2×2 Metric Tiles
         val gap = 24f
@@ -108,29 +113,38 @@ object SessionShareCardGenerator {
         val tileH = 148f
         val row1Y = 802f
         val row2Y = row1Y + tileH + gap
+        val locale = Locale.getDefault()
 
         drawMetricTile(
             canvas, RectF(72f, row1Y, 72f + tileW, row1Y + tileH),
-            "VERTICAL DROP", Formatters.formatVertical(session.totalVerticalDropM, unitSystem), 0xFF5CE1E6.toInt()
+            context.getString(R.string.metric_vertical_drop).uppercase(locale),
+            Formatters.formatVertical(session.totalVerticalDropM, unitSystem), 0xFF5CE1E6.toInt()
         )
         drawMetricTile(
             canvas, RectF(72f + tileW + gap, row1Y, WIDTH - 72f, row1Y + tileH),
-            "MAX SPEED", "${Formatters.formatSpeed(session.maxSpeedMps, unitSystem)} ${Formatters.speedUnit(unitSystem)}", 0xFFFF7A2F.toInt()
+            context.getString(R.string.metric_max_speed).uppercase(locale),
+            "${Formatters.formatSpeed(session.maxSpeedMps, unitSystem)} ${Formatters.speedUnit(unitSystem)}", 0xFFFF7A2F.toInt()
         )
+        val primarySkiDist = overrideSkiDistanceM?.takeIf { it > 0f }
+            ?: session.descentDistance3dM.takeIf { it > 0f }
         drawMetricTile(
             canvas, RectF(72f, row2Y, 72f + tileW, row2Y + tileH),
-            "3D DISTANCE", Formatters.formatDistance(session.totalDistance3dM, unitSystem), 0xFFF2F6FA.toInt()
+            context.getString(
+                if (primarySkiDist != null) R.string.metric_ski_distance else R.string.metric_distance_3d
+            ).uppercase(locale),
+            Formatters.formatDistance(primarySkiDist ?: session.totalDistance3dM, unitSystem), 0xFFF2F6FA.toInt()
         )
         drawMetricTile(
             canvas, RectF(72f + tileW + gap, row2Y, WIDTH - 72f, row2Y + tileH),
-            "RUNS / LIFTS", "${session.runCount} / ${session.liftCount}", 0xFFF2F6FA.toInt()
+            context.getString(R.string.metric_runs_lifts).uppercase(locale),
+            "${session.runCount} / ${session.liftCount}", 0xFFF2F6FA.toInt()
         )
 
         // Elevation profile sparkline strip at bottom
         val elevRect = RectF(72f, row2Y + tileH + gap, WIDTH - 72f, HEIGHT - 82f)
         canvas.drawRoundRect(elevRect, 28f, 28f, cardFill)
         canvas.drawRoundRect(elevRect, 28f, 28f, cardStroke)
-        drawElevationSparkline(canvas, elevRect, points, unitSystem)
+        drawElevationSparkline(context, canvas, elevRect, points, unitSystem)
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val outFile = File(dir, "snowline_card_${session.id.take(8)}.png")
@@ -172,14 +186,14 @@ object SessionShareCardGenerator {
         canvas.drawText(ellipsize(value, valPaint, rect.width() - 60f), rect.left + 30f, rect.top + 112f, valPaint)
     }
 
-    private fun drawTrackOutline(canvas: Canvas, rect: RectF, points: List<TrackPoint>) {
+    private fun drawTrackOutline(context: Context, canvas: Canvas, rect: RectF, points: List<TrackPoint>) {
         if (points.size < 2) {
             val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xFF7B93AC.toInt()
                 textSize = 28f
                 textAlign = Paint.Align.CENTER
             }
-            canvas.drawText("No GPS track recorded", rect.centerX(), rect.centerY(), emptyPaint)
+            canvas.drawText(context.getString(R.string.share_card_no_track), rect.centerX(), rect.centerY(), emptyPaint)
             return
         }
 
@@ -260,6 +274,7 @@ object SessionShareCardGenerator {
     }
 
     private fun drawElevationSparkline(
+        context: Context,
         canvas: Canvas,
         rect: RectF,
         points: List<TrackPoint>,
@@ -271,7 +286,12 @@ object SessionShareCardGenerator {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             letterSpacing = 0.08f
         }
-        canvas.drawText("ELEVATION PROFILE", rect.left + 28f, rect.top + 38f, labelPaint)
+        canvas.drawText(
+            context.getString(R.string.track_elevation_profile).uppercase(Locale.getDefault()),
+            rect.left + 28f,
+            rect.top + 38f,
+            labelPaint
+        )
 
         val valid = points.filter { it.altitudeMslM.isFinite() }
         if (valid.size < 2) return
@@ -287,7 +307,11 @@ object SessionShareCardGenerator {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         canvas.drawText(
-            "Peak ${Formatters.formatAltitude(maxAlt, unitSystem)}  ·  Base ${Formatters.formatAltitude(minAlt, unitSystem)}",
+            context.getString(
+                R.string.share_card_peak_base,
+                Formatters.formatAltitude(maxAlt, unitSystem),
+                Formatters.formatAltitude(minAlt, unitSystem)
+            ),
             rect.right - 28f, rect.top + 38f, peakPaint
         )
 

@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +74,9 @@ import com.snowline.skitracker.ui.theme.AlpineOrange
 import com.snowline.skitracker.ui.theme.ColdWarningAmber
 import com.snowline.skitracker.ui.theme.SuccessMint
 import com.snowline.skitracker.util.Formatters
+import com.snowline.skitracker.util.LocalizedLabels
+import com.snowline.skitracker.util.localizedCountry
+import com.snowline.skitracker.util.localizedDayPassPrice
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -100,6 +104,7 @@ fun ResortExplorerScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val appLang = LocalConfiguration.current.locales[0]?.language ?: Locale.getDefault().language
     var query by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) } // 0=Saved, 1=Nearby, 2=Passport, 3=Offline, 4=Online
     var allResorts by remember { mutableStateOf<List<Resort>>(emptyList()) }
@@ -154,7 +159,7 @@ fun ResortExplorerScreen(
     }
 
     // Debounced live OpenSkiMap global search when typing
-    LaunchedEffect(query, selectedTab) {
+    LaunchedEffect(query, selectedTab, appLang) {
         val q = query.trim()
         if (q.length < 2) {
             onlineHits = emptyList()
@@ -163,11 +168,11 @@ fun ResortExplorerScreen(
         }
         delay(380L)
         searchingOnline = true
-        onlineHits = onlineRepository.searchGlobalResorts(q)
+        onlineHits = onlineRepository.searchGlobalResorts(q, appLang)
         searchingOnline = false
     }
 
-    val filteredLocal = remember(combinedKnown, allResorts, query, selectedTab, visitedStats, bookmarkedIds, userLocation) {
+    val filteredLocal = remember(combinedKnown, allResorts, query, selectedTab, visitedStats, bookmarkedIds, userLocation, appLang) {
         val q = query.trim().lowercase()
         val base = when (selectedTab) {
             0 -> combinedKnown.filter { it.id in bookmarkedIds }
@@ -182,6 +187,7 @@ fun ResortExplorerScreen(
         if (q.isEmpty()) base else base.filter {
             it.name.lowercase().contains(q) ||
                 it.country.lowercase().contains(q) ||
+                LocalizedLabels.country(context, it.country).lowercase().contains(q) ||
                 it.region.lowercase().contains(q) ||
                 (it.parentArea?.lowercase()?.contains(q) == true)
         }
@@ -369,17 +375,18 @@ fun ResortExplorerScreen(
                                         if (visit != null) {
                                             Icon(
                                                 Icons.Rounded.CheckCircle,
-                                                contentDescription = "Visited",
+                                                contentDescription = stringResource(R.string.resorts_visited_cd),
                                                 tint = SuccessMint,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
                                     }
+                                    val countryText = localizedCountry(resort.country)
                                     Text(
                                         buildString {
                                             if (!resort.parentArea.isNullOrBlank()) append("${resort.parentArea} · ")
                                             if (resort.region.isNotBlank()) append("${resort.region}, ")
-                                            append(resort.country)
+                                            append(countryText)
                                         },
                                         style = MaterialTheme.typography.bodyMedium.copy(color = mutedColor),
                                         maxLines = 1,
@@ -393,7 +400,9 @@ fun ResortExplorerScreen(
                                     val saved = resort.id in bookmarkedIds
                                     Icon(
                                         imageVector = if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                        contentDescription = if (saved) "Remove bookmark" else "Bookmark resort",
+                                        contentDescription = stringResource(
+                                            if (saved) R.string.resort_bookmark_remove else R.string.resort_bookmark_add
+                                        ),
                                         tint = if (saved) AlpineOrange else mutedColor,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -427,7 +436,7 @@ fun ResortExplorerScreen(
                                             .padding(horizontal = 8.dp, vertical = 3.dp)
                                     ) {
                                         Text(
-                                            it,
+                                            localizedDayPassPrice(it),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 color = AlpineOrange,
                                                 fontWeight = FontWeight.SemiBold
@@ -460,11 +469,15 @@ fun ResortExplorerScreen(
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
-                                            text = buildString {
-                                                append("Summit ${String.format(Locale.US, "%.0f°C", w.summitTempC)}")
-                                                append(" · ${String.format(Locale.US, "%.0f cm", w.freshSnow72hCm)} / 72h")
-                                                append(if (w.isWindHoldRisk) " · ${stringResource(R.string.resorts_wind_hold)}" else " · ${stringResource(R.string.resorts_wind_ok)}")
-                                            },
+                                            text = stringResource(
+                                                R.string.resorts_saved_weather_line,
+                                                w.summitTempC,
+                                                w.freshSnow72hCm,
+                                                stringResource(
+                                                    if (w.isWindHoldRisk) R.string.resorts_wind_hold
+                                                    else R.string.resorts_wind_ok
+                                                )
+                                            ),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 color = if (w.isWindHoldRisk) ColdWarningAmber else MaterialTheme.colorScheme.onSurface,
                                                 fontWeight = FontWeight.Medium

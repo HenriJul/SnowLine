@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +62,9 @@ import com.snowline.skitracker.ui.components.MetricCard
 import com.snowline.skitracker.ui.theme.AlpineOrange
 import com.snowline.skitracker.ui.theme.SnowlineTheme
 import com.snowline.skitracker.util.Formatters
+import com.snowline.skitracker.util.LocalizedLabels
+import com.snowline.skitracker.util.localizedSnowCondition
+import com.snowline.skitracker.util.localizedWeatherTag
 
 @Composable
 fun LogbookScreen(
@@ -71,10 +75,12 @@ fun LogbookScreen(
     importSuccess: String?,
     onDismissImportError: () -> Unit,
     onDismissImportSuccess: () -> Unit,
-    onImportUri: (Uri) -> Unit,
+    onImportUris: (List<Uri>) -> Unit,
     onOpenSession: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    importProgress: String? = null
 ) {
+    val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedSeason by remember { mutableStateOf<String?>(null) }
 
@@ -91,9 +97,16 @@ fun LogbookScreen(
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) seasonFilteredSessions
         else seasonFilteredSessions.filter { s ->
+            val localizedSnow = s.snowCondition?.let { LocalizedLabels.snowCondition(context, it) }
+            val localizedWeather = s.weather?.let { LocalizedLabels.weatherTag(context, it) }
+            val localizedCountry = s.country?.let { LocalizedLabels.country(context, it) }
             s.displayResortTitle.lowercase().contains(q) ||
                 (s.country?.lowercase()?.contains(q) == true) ||
+                (localizedCountry?.lowercase()?.contains(q) == true) ||
                 (s.snowCondition?.lowercase()?.contains(q) == true) ||
+                (localizedSnow?.lowercase()?.contains(q) == true) ||
+                (s.weather?.lowercase()?.contains(q) == true) ||
+                (localizedWeather?.lowercase()?.contains(q) == true) ||
                 (s.gear?.lowercase()?.contains(q) == true) ||
                 (s.notes?.lowercase()?.contains(q) == true) ||
                 Formatters.formatDate(s.startTimeMs).lowercase().contains(q)
@@ -125,9 +138,9 @@ fun LogbookScreen(
     val primaryColor = MaterialTheme.colorScheme.primary
 
     val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) onImportUri(uri)
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) onImportUris(uris)
     }
 
     fun launchPicker() {
@@ -164,7 +177,7 @@ fun LogbookScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    stringResource(R.string.logbook_importing),
+                    importProgress ?: stringResource(R.string.logbook_importing),
                     style = MaterialTheme.typography.labelSmall.copy(color = primaryColor)
                 )
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -486,10 +499,10 @@ private fun SessionCard(
                         MetadataTag("★ $r", AlpineOrange)
                     }
                     session.snowCondition?.takeIf { it.isNotBlank() }?.let { cond ->
-                        MetadataTag(cond, MaterialTheme.colorScheme.primary)
+                        MetadataTag(localizedSnowCondition(cond), MaterialTheme.colorScheme.primary)
                     }
                     session.weather?.takeIf { it.isNotBlank() }?.let { w ->
-                        MetadataTag(w, MaterialTheme.colorScheme.onSurfaceVariant)
+                        MetadataTag(localizedWeatherTag(w), MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     session.gear?.takeIf { it.isNotBlank() }?.let { gear ->
                         MetadataTag(gear, MaterialTheme.colorScheme.onSurfaceVariant)
@@ -506,7 +519,13 @@ private fun SessionCard(
                     stringResource(R.string.logbook_stat_max_spd),
                     "${Formatters.formatSpeed(session.maxSpeedMps, unitSystem, 0)} ${Formatters.speedUnit(unitSystem)}"
                 )
-                MiniStat(stringResource(R.string.logbook_stat_dist), Formatters.formatDistance(session.totalDistance3dM, unitSystem))
+                MiniStat(
+                    stringResource(R.string.logbook_stat_dist),
+                    Formatters.formatDistance(
+                        if (session.descentDistance3dM > 0f) session.descentDistance3dM else session.totalDistance3dM,
+                        unitSystem
+                    )
+                )
             }
         }
     }
@@ -573,7 +592,7 @@ private fun LogbookPreview() {
             importSuccess = null,
             onDismissImportError = {},
             onDismissImportSuccess = {},
-            onImportUri = {},
+            onImportUris = {},
             onOpenSession = {}
         )
     }

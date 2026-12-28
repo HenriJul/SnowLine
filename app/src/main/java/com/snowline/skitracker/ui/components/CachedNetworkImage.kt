@@ -34,9 +34,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.snowline.skitracker.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -148,7 +150,7 @@ fun ZoomableImageDialog(
                     .padding(20.dp)
                     .background(Color.Black.copy(alpha = 0.55f), CircleShape)
             ) {
-                Icon(Icons.Rounded.Close, contentDescription = "Close map viewer", tint = Color.White)
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_close_map_viewer), tint = Color.White)
             }
         }
     }

@@ -152,7 +152,7 @@ class OfflineMapManager(private val context: Context) {
                                 map + (
                                     resort.id to prev.copy(
                                         isDownloading = false,
-                                        error = "Tile limit reached ($limit tiles)"
+                                        error = context.getString(com.snowline.skitracker.R.string.offline_tile_limit, limit)
                                     )
                                 )
                             }

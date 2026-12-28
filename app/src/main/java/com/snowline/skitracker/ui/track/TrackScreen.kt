@@ -89,6 +89,7 @@ import com.snowline.skitracker.ui.theme.ColdWarningAmber
 import com.snowline.skitracker.ui.theme.SnowlineTheme
 import com.snowline.skitracker.ui.theme.SuccessMint
 import com.snowline.skitracker.util.Formatters
+import com.snowline.skitracker.util.localizedPowerProfile
 import java.util.Locale
 
 @Composable
@@ -201,7 +202,7 @@ fun TrackScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.LocationOn,
-                    contentDescription = "Detected ski resort",
+                    contentDescription = stringResource(R.string.track_cd_resort),
                     tint = primaryColor,
                     modifier = Modifier.size(18.dp)
                 )
@@ -234,7 +235,7 @@ fun TrackScreen(
                 Icon(
                     imageVector = if (liveState.isColdBatteryWarning) Icons.Rounded.BatteryAlert
                     else Icons.Rounded.BatteryStd,
-                    contentDescription = "Battery status",
+                    contentDescription = stringResource(R.string.track_cd_battery),
                     tint = if (liveState.isColdBatteryWarning) ColdWarningAmber else SuccessMint,
                     modifier = Modifier.size(16.dp)
                 )
@@ -295,7 +296,7 @@ fun TrackScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.BatteryAlert,
-                        contentDescription = "Battery optimization warning",
+                        contentDescription = stringResource(R.string.track_battery_warning_title),
                         tint = ColdWarningAmber,
                         modifier = Modifier.size(22.dp)
                     )
@@ -488,7 +489,7 @@ fun TrackScreen(
             ) {
                 Icon(
                     imageVector = if (liveState.sensorHealth.hasBarometer) Icons.Rounded.Sensors else Icons.Rounded.GpsFixed,
-                    contentDescription = "Sensor fusion status",
+                    contentDescription = stringResource(R.string.track_cd_sensors),
                     tint = if (liveState.sensorHealth.gnssSatellitesUsed >= 4) SuccessMint else primaryColor,
                     modifier = Modifier.size(14.dp)
                 )
@@ -521,7 +522,7 @@ fun TrackScreen(
             2 -> HeroDisplay(
                 value = if (liveState.currentAltitudeM.isNaN()) "--"
                 else String.format(Locale.US, "%,.0f", Formatters.altitudeValue(liveState.currentAltitudeM, unitSystem)),
-                unit = Formatters.altitudeUnit(unitSystem) + " MSL",
+                unit = Formatters.altitudeUnit(unitSystem) + " " + stringResource(R.string.unit_msl_suffix),
                 label = stringResource(R.string.track_hero_alt_label),
                 subtitle = stringResource(
                     R.string.track_hero_alt_sub,
@@ -683,7 +684,7 @@ fun TrackScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
-                subtitle = liveState.powerProfileName
+                subtitle = localizedPowerProfile(liveState.powerProfileName)
             )
             MetricCard(
                 label = stringResource(R.string.metric_max_slope),

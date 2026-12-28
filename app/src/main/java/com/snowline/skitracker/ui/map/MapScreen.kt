@@ -92,6 +92,7 @@ import com.snowline.skitracker.ui.theme.AlpineOrange
 import com.snowline.skitracker.ui.theme.LiftAmber
 import com.snowline.skitracker.ui.theme.SuccessMint
 import com.snowline.skitracker.util.Formatters
+import com.snowline.skitracker.util.localizedCountry
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -218,19 +219,20 @@ fun MapScreen(
         else -> "Val Thorens · Les 3 Vallées"
     }
 
+    val focusResortCountry = focusResort?.let { localizedCountry(it.country) }
     val subtitleLabel = when {
         focusResort != null -> buildString {
             if (!focusResort.parentArea.isNullOrBlank()) append("${focusResort.parentArea} · ")
             if (focusResort.region.isNotBlank()) append("${focusResort.region}, ")
-            append(focusResort.country)
+            append(focusResortCountry)
         }
         focusedSegment != null -> {
             val label = focusedSegment.matchedName ?: if (focusedSegment.type == SegmentType.SKI_RUN) {
-                "Run #${focusedSegment.index}"
+                stringResource(R.string.detail_run_label, focusedSegment.index)
             } else {
-                "Lift #${focusedSegment.index}"
+                stringResource(R.string.detail_lift_label, focusedSegment.index)
             }
-            "Focused: $label · ${Formatters.formatDuration(focusedSegment.durationSec)}"
+            stringResource(R.string.map_focused_header, label, Formatters.formatDuration(focusedSegment.durationSec))
         }
         savedSession != null -> Formatters.formatDate(savedSession!!.startTimeMs)
         else -> null
@@ -275,8 +277,13 @@ fun MapScreen(
                         val isSel = (selectedSessionId == s.id) || (selectedSessionId == null && !liveState.isTracking && s.id == sessions.firstOrNull()?.id)
                         SessionPickerRow(
                             title = s.displayResortTitle,
-                            subtitle = "${Formatters.formatDate(s.startTimeMs)} · ${Formatters.formatVertical(s.totalVerticalDropM, unitSystem)} · ${s.runCount} runs",
-                            badge = if (s.isActive) "LIVE" else null,
+                            subtitle = stringResource(
+                                R.string.map_picker_session_sub,
+                                Formatters.formatDate(s.startTimeMs),
+                                Formatters.formatVertical(s.totalVerticalDropM, unitSystem),
+                                s.runCount
+                            ),
+                            badge = if (s.isActive) stringResource(R.string.map_badge_live) else null,
                             isSelected = isSel,
                             onClick = {
                                 showSessionPicker = false

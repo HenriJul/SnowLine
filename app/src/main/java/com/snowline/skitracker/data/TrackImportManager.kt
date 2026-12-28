@@ -64,7 +64,7 @@ class TrackImportManager(
             }
 
             val stream = context.contentResolver.openInputStream(uri)
-                ?: throw IllegalArgumentException("Could not open the selected file.")
+                ?: throw IllegalArgumentException(context.getString(com.snowline.skitracker.R.string.import_error_open_file))
             val parsed = stream.use { input ->
                 TrackFileDecoder.decode(input, fileName)
             }
