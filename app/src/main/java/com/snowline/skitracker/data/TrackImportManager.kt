@@ -30,7 +30,10 @@ private data class BackupSessionMeta(
     val country: String?,
     val snowCondition: String?,
     val gear: String?,
-    val notes: String?
+    val notes: String?,
+    val activityType: String? = null,
+    val weather: String? = null,
+    val rating: Int? = null
 )
 
 private data class BackupMetaPayload(
@@ -98,7 +101,10 @@ class TrackImportManager(
                             country = meta.country ?: s.country,
                             snowCondition = meta.snowCondition,
                             gear = meta.gear,
-                            notes = meta.notes
+                            notes = meta.notes,
+                            activityType = meta.activityType ?: s.activityType,
+                            weather = meta.weather ?: s.weather,
+                            rating = meta.rating ?: s.rating
                         )
                     } else {
                         s
@@ -183,7 +189,10 @@ class TrackImportManager(
                         country = o.optNullableString("country"),
                         snowCondition = o.optNullableString("snowCondition"),
                         gear = o.optNullableString("gear"),
-                        notes = o.optNullableString("notes")
+                        notes = o.optNullableString("notes"),
+                        activityType = o.optNullableString("activityType"),
+                        weather = o.optNullableString("weather"),
+                        rating = if (o.has("rating") && !o.isNull("rating")) o.optInt("rating").takeIf { it in 1..5 } else null
                     )
                 )
             }

@@ -98,8 +98,11 @@ data class SkiSession(
     val totalVerticalDropM: Float = 0f,
     val totalVerticalGainM: Float = 0f,
     val totalDistance3dM: Float = 0f,
+    val descentDistance3dM: Float = 0f,
+    val ascentDistance3dM: Float = 0f,
     val maxSpeedMps: Float = 0f,
     val avgDownhillSpeedMps: Float = 0f,
+    val avgAscentSpeedMps: Float = 0f,
     val maxAltitudeM: Float = 0f,
     val minAltitudeM: Float = 0f,
     val maxSlopeDeg: Float = 0f,
@@ -112,7 +115,10 @@ data class SkiSession(
     val pausedDurationSec: Long = 0L,
     val snowCondition: String? = null,
     val gear: String? = null,
-    val notes: String? = null
+    val notes: String? = null,
+    val activityType: String? = null,
+    val weather: String? = null,
+    val rating: Int? = null
 ) {
     val totalDurationSec: Long
         get() = ((endTimeMs - startTimeMs) / 1000L).coerceAtLeast(0L)

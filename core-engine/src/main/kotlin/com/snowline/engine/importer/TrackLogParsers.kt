@@ -1,6 +1,7 @@
 package com.snowline.engine.importer
 
 import com.snowline.engine.model.ActivityState
+import com.snowline.engine.model.SegmentType
 import org.xml.sax.Attributes
 import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
@@ -37,11 +38,54 @@ data class ParsedTrack(
     val points: List<RawImportedPoint>
 )
 
+/** Single pre-segmented ski run or lift ride from a SkiTracks `.skiz` archive. */
+data class RawImportedSegment(
+    val index: Int,
+    val type: SegmentType,
+    val startTimeMs: Long,
+    val endTimeMs: Long,
+    val movingDurationSec: Long,
+    val avgSpeedMps: Float,
+    val maxSpeedMps: Float,
+    val distance3dM: Float,
+    val verticalDeltaM: Float,
+    val avgSlopeDeg: Float,
+    val maxSlopeDeg: Float,
+    val minAltitudeM: Float,
+    val maxAltitudeM: Float,
+    val startAltitudeM: Float,
+    val endAltitudeM: Float,
+    val name: String?
+)
+
+/** Rich session-level metadata & metrics decoded from SkiTracks `Track.xml` and `Segment.csv`. */
+data class SkizMetadata(
+    val name: String? = null,
+    val description: String? = null,
+    val activity: String? = null,
+    val conditions: String? = null,
+    val weather: String? = null,
+    val rating: Int? = null,
+    val descentDistanceM: Float? = null,
+    val ascentDistanceM: Float? = null,
+    val totalDistanceM: Float? = null,
+    val totalDescentM: Float? = null,
+    val totalAscentM: Float? = null,
+    val maxSpeedMps: Float? = null,
+    val avgDescentSpeedMps: Float? = null,
+    val avgAscentSpeedMps: Float? = null,
+    val maxDescentSlopeDeg: Float? = null,
+    val maxAltitudeM: Float? = null,
+    val minAltitudeM: Float? = null,
+    val segments: List<RawImportedSegment> = emptyList()
+)
+
 /** Parsed track file preserving separate tracks for multi-day backups. */
 data class ParsedTrackFile(
     val title: String?,
     val format: String,
-    val tracks: List<ParsedTrack>
+    val tracks: List<ParsedTrack>,
+    val skizMetadata: SkizMetadata? = null
 ) {
     /** Flattened convenience view of all points across every track. */
     val points: List<RawImportedPoint>
@@ -140,29 +184,71 @@ object TrackFileDecoder {
 
     private fun decodeZipArchive(input: InputStream, lowerArchiveName: String): ParsedTrackFile {
         var fallbackParsed: ParsedTrackFile? = null
+        var skizTrackXml: SkizMetadata? = null
+        var skizNodes: List<RawImportedPoint>? = null
+        var skizSegments: List<RawImportedSegment> = emptyList()
+
         ZipInputStream(input).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
                 if (!entry.isDirectory) {
+                    val baseName = entry.name.substringAfterLast('/').lowercase(Locale.US)
                     val name = entry.name.lowercase(Locale.US)
-                    val isSupported = name.endsWith(".gpx") || name.endsWith(".kml") || name.endsWith(".csv")
-                    if (isSupported) {
-                        val isPreferred = name.endsWith(".gpx") || name.endsWith("doc.kml")
-                        if (isPreferred || fallbackParsed == null) {
-                            val parsed = decode(NonClosingInputStream(zis), entry.name)
-                            if (isPreferred) {
-                                zis.closeEntry()
-                                return wrapArchiveLabel(parsed, lowerArchiveName)
+                    when {
+                        baseName == "track.xml" -> {
+                            skizTrackXml = runCatching {
+                                SkizArchiveParser.parseTrackXml(NonClosingInputStream(zis))
+                            }.getOrNull()
+                        }
+                        baseName == "nodes.csv" -> {
+                            skizNodes = runCatching {
+                                SkizArchiveParser.parseNodesCsv(NonClosingInputStream(zis))
+                            }.getOrNull()
+                        }
+                        baseName == "segment.csv" -> {
+                            skizSegments = runCatching {
+                                SkizArchiveParser.parseSegmentsCsv(NonClosingInputStream(zis))
+                            }.getOrDefault(emptyList())
+                        }
+                        baseName == "photos.csv" -> {
+                            // SkiTracks metadata file (may be empty); skip without failing archive decode
+                        }
+                        name.endsWith(".gpx") || name.endsWith(".kml") || name.endsWith(".csv") -> {
+                            val isPreferred = name.endsWith(".gpx") || name.endsWith("doc.kml")
+                            if (isPreferred || fallbackParsed == null) {
+                                val parsed = runCatching {
+                                    decode(NonClosingInputStream(zis), entry.name)
+                                }.getOrNull()
+                                if (parsed != null) {
+                                    if (isPreferred) {
+                                        zis.closeEntry()
+                                        return wrapArchiveLabel(parsed, lowerArchiveName)
+                                    }
+                                    fallbackParsed = parsed
+                                }
                             }
-                            fallbackParsed = parsed
                         }
                     }
                 }
                 zis.closeEntry()
             }
         }
+
+        val nodes = skizNodes
+        if (!nodes.isNullOrEmpty()) {
+            val meta = (skizTrackXml ?: SkizMetadata()).copy(segments = skizSegments)
+            val title = meta.description?.takeIf { it.isNotBlank() }
+                ?: meta.name?.takeIf { it.isNotBlank() }
+            return ParsedTrackFile(
+                title = title,
+                format = "SKIZ (SkiTracks)",
+                tracks = listOf(ParsedTrack(title = title, points = nodes)),
+                skizMetadata = meta
+            )
+        }
+
         val result = fallbackParsed
-            ?: throw IllegalArgumentException("Archive contains no GPX, KML, or CSV track file.")
+            ?: throw IllegalArgumentException("Archive contains no GPX, KML, SKIZ, or CSV track file.")
         return wrapArchiveLabel(result, lowerArchiveName)
     }
 
@@ -563,4 +649,193 @@ internal fun parseIsoTimestampMs(raw: String): Long? {
     return runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
         ?: runCatching { OffsetDateTime.parse(raw).toInstant().toEpochMilli() }.getOrNull()
         ?: runCatching { LocalDateTime.parse(raw).toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull()
+}
+
+/**
+ * Native streaming decoder for SkiTracks `.skiz` archives (`Track.xml`, headerless
+ * 8-column `Nodes.csv`, and 22-column `Segment.csv`).
+ */
+object SkizArchiveParser {
+
+    fun parseTrackXml(input: InputStream): SkizMetadata {
+        var name: String? = null
+        var description: String? = null
+        var activity: String? = null
+        var conditions: String? = null
+        var weather: String? = null
+        var rating: Int? = null
+
+        var maxSpeed: Float? = null
+        var maxDescentSpeed: Float? = null
+        var maxDescentSlope: Float? = null
+        var totalAscent: Float? = null
+        var totalDescent: Float? = null
+        var maxAltitude: Float? = null
+        var minAltitude: Float? = null
+        var totalDistance: Float? = null
+        var descentDistance: Float? = null
+        var ascentDistance: Float? = null
+        var avgDescentSpeed: Float? = null
+        var avgAscentSpeed: Float? = null
+
+        val textBuf = StringBuilder(32)
+        val handler = object : DefaultHandler() {
+            override fun startElement(uri: String?, localName: String?, qName: String?, attrs: Attributes?) {
+                val tag = (localName?.takeIf { it.isNotEmpty() } ?: qName.orEmpty()).lowercase(Locale.US)
+                textBuf.setLength(0)
+                if (tag == "track" && attrs != null) {
+                    name = attrs.getValue("name")?.takeIf { it.isNotBlank() }
+                    description = attrs.getValue("description")?.takeIf { it.isNotBlank() }
+                    activity = attrs.getValue("activity")?.takeIf { it.isNotBlank() }
+                    conditions = attrs.getValue("conditions")?.takeIf { it.isNotBlank() }
+                    weather = attrs.getValue("weather")?.takeIf { it.isNotBlank() }
+                    rating = attrs.getValue("rating")?.toIntOrNull()?.takeIf { it in 1..5 }
+                }
+            }
+
+            override fun characters(ch: CharArray, start: Int, length: Int) {
+                textBuf.append(ch, start, length)
+            }
+
+            override fun endElement(uri: String?, localName: String?, qName: String?) {
+                val tag = (localName?.takeIf { it.isNotEmpty() } ?: qName.orEmpty()).lowercase(Locale.US)
+                val v = textBuf.toString().trim().toFloatOrNull()?.takeIf { it.isFinite() } ?: return
+                when (tag) {
+                    "maxspeed" -> maxSpeed = v
+                    "maxdescentspeed" -> maxDescentSpeed = v
+                    "maxdescentsteepness" -> maxDescentSlope = v
+                    "totalascent" -> totalAscent = v
+                    "totaldescent" -> totalDescent = v
+                    "maxaltitude" -> maxAltitude = v
+                    "minaltitude" -> minAltitude = v
+                    "distance" -> totalDistance = v
+                    "descentdistance" -> descentDistance = v
+                    "ascentdistance" -> ascentDistance = v
+                    "averagedescentspeed" -> avgDescentSpeed = v
+                    "averageascentspeed" -> avgAscentSpeed = v
+                }
+            }
+        }
+
+        safeSaxParse(input, handler)
+        return SkizMetadata(
+            name = name,
+            description = description,
+            activity = activity,
+            conditions = conditions,
+            weather = weather,
+            rating = rating,
+            descentDistanceM = descentDistance,
+            ascentDistanceM = ascentDistance,
+            totalDistanceM = totalDistance,
+            totalDescentM = totalDescent,
+            totalAscentM = totalAscent,
+            maxSpeedMps = maxDescentSpeed ?: maxSpeed,
+            avgDescentSpeedMps = avgDescentSpeed,
+            avgAscentSpeedMps = avgAscentSpeed,
+            maxDescentSlopeDeg = maxDescentSlope,
+            maxAltitudeM = maxAltitude,
+            minAltitudeM = minAltitude
+        )
+    }
+
+    /**
+     * Headerless 8-column `Nodes.csv`:
+     * `epochSec, lat, lon, altM, bearingDeg, speedMps, accuracyM, reserved`
+     */
+    fun parseNodesCsv(input: InputStream): List<RawImportedPoint> {
+        val reader = BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8))
+        val points = ArrayList<RawImportedPoint>(2048)
+        while (true) {
+            val raw = reader.readLine() ?: break
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            val cols = line.split(',')
+            if (cols.size < 4) continue
+            val epochSec = cols[0].toDoubleOrNull() ?: continue
+            val lat = cols[1].toDoubleOrNull() ?: continue
+            val lon = cols[2].toDoubleOrNull() ?: continue
+            if (lat !in -90.0..90.0 || lon !in -180.0..180.0) continue
+            val alt = cols[3].toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+            val bearing = cols.getOrNull(4)?.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f }
+            val speed = cols.getOrNull(5)?.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f }
+            val accuracy = cols.getOrNull(6)?.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f }
+            points.add(
+                RawImportedPoint(
+                    timestampMs = (epochSec * 1000.0).toLong(),
+                    latitude = lat,
+                    longitude = lon,
+                    altitudeM = alt,
+                    speedMps = speed,
+                    accuracyM = accuracy,
+                    bearingDeg = bearing
+                )
+            )
+        }
+        return points
+    }
+
+    /**
+     * 22-column `Segment.csv` (first line is schema version integer, e.g. `4`):
+     * `startSec, endSec, typeCode, ?, index0, name, ?, typeLabel, ?, ?, ?, movingDurSec,
+     * avgSpeedMps, dist3dM, vertDeltaM, maxSpeedMps, avgSlopeDeg, maxSlopeDeg,
+     * minAltM, maxAltM, startAltM, endAltM`
+     */
+    fun parseSegmentsCsv(input: InputStream): List<RawImportedSegment> {
+        val reader = BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8))
+        val out = ArrayList<RawImportedSegment>(32)
+        while (true) {
+            val raw = reader.readLine() ?: break
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            val cols = line.split(',')
+            // Skip version header row (e.g. "4")
+            if (cols.size < 18) continue
+            val startSec = cols[0].toDoubleOrNull() ?: continue
+            val endSec = cols[1].toDoubleOrNull() ?: continue
+            val typeCode = cols[2].trim()
+            val typeLabel = cols.getOrNull(7)?.trim()?.lowercase(Locale.US).orEmpty()
+            val segType = when {
+                typeCode == "8" || typeLabel == "ski_run" -> SegmentType.SKI_RUN
+                typeCode == "10" || typeLabel == "ski_lift" -> SegmentType.LIFT_RIDE
+                else -> SegmentType.TRANSIT
+            }
+            val rawIdx = cols.getOrNull(4)?.toIntOrNull() ?: out.size
+            val name = cols.getOrNull(5)?.trim()?.takeIf { it.isNotEmpty() }
+            val movingDurSec = cols.getOrNull(11)?.toDoubleOrNull()?.toLong()?.coerceAtLeast(0L)
+                ?: ((endSec - startSec).toLong().coerceAtLeast(0L))
+            val avgSpeed = cols.getOrNull(12)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+            val dist = cols.getOrNull(13)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+            val vertDelta = cols.getOrNull(14)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+            val maxSpeed = cols.getOrNull(15)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+            val avgSlope = cols.getOrNull(16)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+            val maxSlope = cols.getOrNull(17)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+            val minAlt = cols.getOrNull(18)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+            val maxAlt = cols.getOrNull(19)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+            val startAlt = cols.getOrNull(20)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: maxAlt
+            val endAlt = cols.getOrNull(21)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: minAlt
+
+            out.add(
+                RawImportedSegment(
+                    index = rawIdx + 1,
+                    type = segType,
+                    startTimeMs = (startSec * 1000.0).toLong(),
+                    endTimeMs = (endSec * 1000.0).toLong(),
+                    movingDurationSec = movingDurSec,
+                    avgSpeedMps = avgSpeed,
+                    maxSpeedMps = maxSpeed,
+                    distance3dM = dist,
+                    verticalDeltaM = vertDelta,
+                    avgSlopeDeg = avgSlope,
+                    maxSlopeDeg = maxSlope,
+                    minAltitudeM = minAlt,
+                    maxAltitudeM = maxAlt,
+                    startAltitudeM = startAlt,
+                    endAltitudeM = endAlt,
+                    name = name
+                )
+            )
+        }
+        return out
+    }
 }

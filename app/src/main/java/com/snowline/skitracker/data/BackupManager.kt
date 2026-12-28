@@ -52,6 +52,9 @@ class BackupManager(
                                 put("snowCondition", s.snowCondition)
                                 put("gear", s.gear)
                                 put("notes", s.notes)
+                                put("activityType", s.activityType)
+                                put("weather", s.weather)
+                                put("rating", s.rating)
                             }
                         )
                     }

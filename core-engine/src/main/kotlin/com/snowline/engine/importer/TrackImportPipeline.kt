@@ -1,8 +1,10 @@
 package com.snowline.engine.importer
 
 import com.snowline.engine.model.ActivityState
+import com.snowline.engine.model.PisteDifficulty
 import com.snowline.engine.model.ResortMatch
 import com.snowline.engine.model.ResortPack
+import com.snowline.engine.model.SegmentType
 import com.snowline.engine.model.SkiSession
 import com.snowline.engine.model.TrackPoint
 import com.snowline.engine.model.TrackSegment
@@ -13,7 +15,9 @@ import com.snowline.engine.util.GeoMath
 import com.snowline.engine.util.TimedFloatWindow
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
 
 /** Full ski-day reconstruction produced from an imported log file or track. */
 data class ImportedSessionResult(
@@ -88,6 +92,7 @@ object TrackImportPipeline {
         }
 
         val results = ArrayList<ImportedSessionResult>(filteredTracks.size)
+        val skizMeta = if (filteredTracks.size == 1) parsed.skizMetadata else null
         for ((title, pts) in filteredTracks) {
             results.add(
                 processSingleSession(
@@ -96,7 +101,8 @@ object TrackImportPipeline {
                     sorted = pts,
                     resortIndex = resortIndex,
                     packProvider = packProvider,
-                    sessionId = UUID.randomUUID().toString()
+                    sessionId = UUID.randomUUID().toString(),
+                    skizMeta = skizMeta
                 )
             )
         }
@@ -133,7 +139,8 @@ object TrackImportPipeline {
         sorted: List<RawImportedPoint>,
         resortIndex: SpatialResortIndex,
         packProvider: suspend (String) -> ResortPack?,
-        sessionId: String
+        sessionId: String,
+        skizMeta: SkizMetadata? = null
     ): ImportedSessionResult {
         // Light 5-point moving average on raw elevation to suppress GPS altitude jitter
         val smoothedAlt = FloatArray(sorted.size)
@@ -165,6 +172,156 @@ object TrackImportPipeline {
             resort != null -> resort.name
             !title.isNullOrBlank() && !title.equals("track", ignoreCase = true) -> title
             else -> resortMatch.displayName
+        }
+
+        val normCondition = skizMeta?.conditions?.let(::normalizeSnowCondition)
+        val normActivity = skizMeta?.activity?.let(::normalizeLabel)
+        val normWeather = skizMeta?.weather?.let(::normalizeLabel)
+        val skizNote = skizMeta?.let { meta ->
+            listOfNotNull(meta.name?.takeIf { it != displayName }, meta.description?.takeIf { it != displayName })
+                .distinct()
+                .joinToString(" · ")
+                .ifBlank { null }
+        }
+
+        // Fast-path: preserve SkiTracks native segments & metrics verbatim when available
+        if (skizMeta != null && skizMeta.segments.isNotEmpty()) {
+            val outPoints = ArrayList<TrackPoint>(sorted.size)
+            val orderedSegs = skizMeta.segments.sortedBy { it.startTimeMs }
+            var segCursor = 0
+            for (i in sorted.indices) {
+                val raw = sorted[i]
+                val prev = if (i > 0) sorted[i - 1] else null
+                val alt = raw.altitudeM
+                val prevAlt = prev?.altitudeM ?: alt
+                val dtSec = if (prev != null) ((raw.timestampMs - prev.timestampMs).coerceAtLeast(1L) / 1000.0) else 1.0
+                val horizDistM = if (prev != null) {
+                    GeoMath.haversineMeters(prev.latitude, prev.longitude, raw.latitude, raw.longitude)
+                } else 0.0
+                val speed = raw.speedMps?.takeIf { it in 0f..MAX_PLAUSIBLE_SPEED_MPS }
+                    ?: (horizDistM / dtSec).toFloat().coerceIn(0f, MAX_PLAUSIBLE_SPEED_MPS)
+                val vz = if (prev != null) ((alt - prevAlt) / dtSec.toFloat()).coerceIn(-30f, 15f) else 0f
+                val bearing = raw.bearingDeg ?: if (prev != null && horizDistM > 1.0) {
+                    GeoMath.bearingDegrees(prev.latitude, prev.longitude, raw.latitude, raw.longitude).toFloat()
+                } else 0f
+                val slopeDeg = if (prev != null) GeoMath.slopePitchDegrees(horizDistM, (alt - prevAlt).toDouble()) else 0f
+
+                while (segCursor < orderedSegs.lastIndex && raw.timestampMs > orderedSegs[segCursor].endTimeMs) {
+                    segCursor++
+                }
+                val seg = orderedSegs.getOrNull(segCursor)
+                val state = if (seg != null && raw.timestampMs in seg.startTimeMs..seg.endTimeMs) {
+                    when (seg.type) {
+                        SegmentType.SKI_RUN -> ActivityState.SKIING
+                        SegmentType.LIFT_RIDE -> ActivityState.ON_LIFT
+                        else -> ActivityState.WALKING
+                    }
+                } else {
+                    ActivityState.STATIONARY
+                }
+                outPoints.add(
+                    TrackPoint(
+                        timestampMs = raw.timestampMs,
+                        latitude = raw.latitude,
+                        longitude = raw.longitude,
+                        altitudeMslM = alt,
+                        rawGpsAltitudeM = alt,
+                        baroPressureHpa = Float.NaN,
+                        speedMps = speed,
+                        verticalSpeedMps = vz,
+                        bearingDeg = bearing,
+                        accuracyM = raw.accuracyM ?: 5f,
+                        slopeDeg = slopeDeg,
+                        turnGForce = 1f,
+                        state = state
+                    )
+                )
+            }
+
+            var runSeq = 0
+            var liftSeq = 0
+            val segments = orderedSegs.map { rs ->
+                val seqIdx = when (rs.type) {
+                    SegmentType.SKI_RUN -> ++runSeq
+                    SegmentType.LIFT_RIDE -> ++liftSeq
+                    else -> rs.index
+                }
+                val matched = if (resortPack != null) {
+                    val segPts = outPoints.filter { it.timestampMs in rs.startTimeMs..rs.endTimeMs }
+                    PisteMatcher.matchSegment(rs.type, segPts, resortPack)
+                } else null
+                val drop = if (rs.verticalDeltaM < 0f) -rs.verticalDeltaM else 0f
+                val gain = if (rs.verticalDeltaM > 0f) rs.verticalDeltaM else 0f
+                TrackSegment(
+                    id = UUID.randomUUID().toString(),
+                    sessionId = sessionId,
+                    index = seqIdx,
+                    type = rs.type,
+                    startTimeMs = rs.startTimeMs,
+                    endTimeMs = rs.endTimeMs,
+                    startAltitudeM = rs.startAltitudeM,
+                    endAltitudeM = rs.endAltitudeM,
+                    verticalDropM = drop,
+                    verticalGainM = gain,
+                    distance3dM = rs.distance3dM,
+                    maxSpeedMps = rs.maxSpeedMps,
+                    avgSpeedMps = rs.avgSpeedMps,
+                    maxSlopeDeg = rs.maxSlopeDeg,
+                    avgSlopeDeg = rs.avgSlopeDeg,
+                    peakTurnG = 1f,
+                    jumpCount = 0,
+                    matchedName = matched?.matchedName ?: rs.name,
+                    difficulty = matched?.difficulty ?: PisteDifficulty.UNKNOWN,
+                    liftType = matched?.liftType
+                )
+            }
+
+            val runs = segments.filter { it.type == SegmentType.SKI_RUN }
+            val lifts = segments.filter { it.type == SegmentType.LIFT_RIDE }
+            val skiDurSec = orderedSegs.filter { it.type == SegmentType.SKI_RUN }.sumOf { it.movingDurationSec }
+            val liftDurSec = orderedSegs.filter { it.type == SegmentType.LIFT_RIDE }.sumOf { it.movingDurationSec }
+            val totalDurSec = ((sorted.last().timestampMs - sorted.first().timestampMs) / 1000L).coerceAtLeast(0L)
+            val pausedSec = (totalDurSec - skiDurSec - liftDurSec).coerceAtLeast(0L)
+            val session = SkiSession(
+                id = sessionId,
+                startTimeMs = sorted.first().timestampMs,
+                endTimeMs = sorted.last().timestampMs,
+                isActive = false,
+                resortId = resort?.id,
+                resortName = displayName,
+                parentArea = resort?.parentArea,
+                country = resort?.country,
+                totalVerticalDropM = skizMeta.totalDescentM ?: runs.sumOf { it.verticalDropM.toDouble() }.toFloat(),
+                totalVerticalGainM = skizMeta.totalAscentM ?: lifts.sumOf { it.verticalGainM.toDouble() }.toFloat(),
+                totalDistance3dM = skizMeta.totalDistanceM ?: segments.sumOf { it.distance3dM.toDouble() }.toFloat(),
+                descentDistance3dM = skizMeta.descentDistanceM ?: runs.sumOf { it.distance3dM.toDouble() }.toFloat(),
+                ascentDistance3dM = skizMeta.ascentDistanceM ?: lifts.sumOf { it.distance3dM.toDouble() }.toFloat(),
+                maxSpeedMps = skizMeta.maxSpeedMps ?: runs.maxOfOrNull { it.maxSpeedMps } ?: 0f,
+                avgDownhillSpeedMps = skizMeta.avgDescentSpeedMps ?: (runs.map { it.avgSpeedMps }.average().takeIf { it.isFinite() }?.toFloat() ?: 0f),
+                avgAscentSpeedMps = skizMeta.avgAscentSpeedMps ?: (lifts.map { it.avgSpeedMps }.average().takeIf { it.isFinite() }?.toFloat() ?: 0f),
+                maxAltitudeM = skizMeta.maxAltitudeM ?: outPoints.maxOf { it.altitudeMslM },
+                minAltitudeM = skizMeta.minAltitudeM ?: outPoints.minOf { it.altitudeMslM },
+                maxSlopeDeg = skizMeta.maxDescentSlopeDeg ?: runs.maxOfOrNull { it.maxSlopeDeg } ?: 0f,
+                peakTurnG = 1f,
+                runCount = runs.size,
+                liftCount = lifts.size,
+                jumpCount = 0,
+                skiingDurationSec = skiDurSec,
+                liftDurationSec = liftDurSec,
+                pausedDurationSec = pausedSec,
+                snowCondition = normCondition,
+                notes = skizNote,
+                activityType = normActivity,
+                weather = normWeather,
+                rating = skizMeta.rating
+            )
+            return ImportedSessionResult(
+                session = session,
+                segments = segments,
+                points = outPoints,
+                resortMatch = resortMatch,
+                format = format
+            )
         }
 
         val segEngine = RunSegmentationEngine()
@@ -248,7 +405,13 @@ object TrackImportPipeline {
         }
 
         return ImportedSessionResult(
-            session = finalSession,
+            session = finalSession.copy(
+                snowCondition = normCondition ?: finalSession.snowCondition,
+                notes = skizNote ?: finalSession.notes,
+                activityType = normActivity ?: finalSession.activityType,
+                weather = normWeather ?: finalSession.weather,
+                rating = skizMeta?.rating ?: finalSession.rating
+            ),
             segments = matchedSegments,
             points = outPoints,
             resortMatch = resortMatch,
@@ -298,7 +461,10 @@ object TrackImportPipeline {
         val finalSession = recomputed.copy(
             snowCondition = baseSession.snowCondition,
             gear = baseSession.gear,
-            notes = baseSession.notes
+            notes = baseSession.notes,
+            activityType = baseSession.activityType,
+            weather = baseSession.weather,
+            rating = baseSession.rating
         )
         val matchedSegments = rawSegments.map { seg ->
             if (pack != null) {
@@ -315,4 +481,26 @@ object TrackImportPipeline {
         }
         return finalSession to matchedSegments
     }
+
+    private fun normalizeSnowCondition(raw: String): String {
+        val cleaned = raw.lowercase(Locale.US).removePrefix("snow-").trim()
+        return when (cleaned) {
+            "hard-pack", "hardpack", "hard pack", "packed" -> "Packed"
+            "powder", "fresh-powder", "deep-powder" -> "Powder"
+            "icy", "ice" -> "Icy"
+            "groomed", "piste", "machine-groomed" -> "Groomed"
+            "spring", "wet", "slush" -> "Spring"
+            else -> normalizeLabel(cleaned.replace('-', ' '))
+        }
+    }
+
+    private fun normalizeLabel(raw: String): String =
+        raw.trim()
+            .replace('-', ' ')
+            .replace('_', ' ')
+            .split(' ')
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { w ->
+                w.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+            }
 }

@@ -288,7 +288,10 @@ class TrackingForegroundService : Service() {
             val updatedSession = segEngine.currentSessionSnapshot(isActive = true).copy(
                 snowCondition = existingSession.snowCondition,
                 gear = existingSession.gear,
-                notes = existingSession.notes
+                notes = existingSession.notes,
+                activityType = existingSession.activityType,
+                weather = existingSession.weather,
+                rating = existingSession.rating
             )
             sessionRepo.upsertSession(updatedSession)
 
@@ -400,7 +403,10 @@ class TrackingForegroundService : Service() {
             val base = sessionRepo.getSessionById(sid) ?: segEngine.currentSessionSnapshot(isActive = false).copy(
                 snowCondition = meta?.snowCondition,
                 gear = meta?.gear,
-                notes = meta?.notes
+                notes = meta?.notes,
+                activityType = meta?.activityType,
+                weather = meta?.weather,
+                rating = meta?.rating
             )
             val allPoints = sessionRepo.getTrackPoints(sid)
             val trimmed = allPoints.filter { it.timestampMs <= trimCutoffMs }
@@ -443,7 +449,10 @@ class TrackingForegroundService : Service() {
         val finalSession = rawFinalSession.copy(
             snowCondition = meta?.snowCondition,
             gear = meta?.gear,
-            notes = meta?.notes
+            notes = meta?.notes,
+            activityType = meta?.activityType,
+            weather = meta?.weather,
+            rating = meta?.rating
         )
         val remainingPoints = chunkBuffer.toList()
         chunkBuffer.clear()
@@ -613,7 +622,10 @@ class TrackingForegroundService : Service() {
                 update.session.copy(
                     snowCondition = meta?.snowCondition,
                     gear = meta?.gear,
-                    notes = meta?.notes
+                    notes = meta?.notes,
+                    activityType = meta?.activityType,
+                    weather = meta?.weather,
+                    rating = meta?.rating
                 )
             )
         }
@@ -718,7 +730,10 @@ class TrackingForegroundService : Service() {
                     segEngine.currentSessionSnapshot(true).copy(
                         snowCondition = meta?.snowCondition,
                         gear = meta?.gear,
-                        notes = meta?.notes
+                        notes = meta?.notes,
+                        activityType = meta?.activityType,
+                        weather = meta?.weather,
+                        rating = meta?.rating
                     )
                 } else {
                     current.currentSession

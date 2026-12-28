@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -218,7 +220,7 @@ fun SessionDetailScreen(
             session = current,
             allResorts = allResorts,
             onDismiss = { showEditDialog = false },
-            onSave = { resortId, resortName, parentArea, country, snow, gear, notes ->
+            onSave = { resortId, resortName, parentArea, country, snow, gear, notes, activityType, weather, rating ->
                 showEditDialog = false
                 scope.launch {
                     sessionRepository.updateSessionMetadata(
@@ -229,7 +231,10 @@ fun SessionDetailScreen(
                         country = country,
                         snowCondition = snow,
                         gear = gear,
-                        notes = notes
+                        notes = notes,
+                        activityType = activityType,
+                        weather = weather,
+                        rating = rating
                     )
                     session = sessionRepository.getSessionById(current.id)
                     val newResort = resortId?.let { id -> allResorts.firstOrNull { it.id == id } }
@@ -361,11 +366,14 @@ fun SessionDetailScreen(
             }
         }
 
-        // Session Metadata Card (Snow Condition / Gear / Notes)
+        // Session Metadata Card (Activity / Weather / Rating / Snow / Gear / Notes)
         if (current != null && (
                 !current.snowCondition.isNullOrBlank() ||
                     !current.gear.isNullOrBlank() ||
-                    !current.notes.isNullOrBlank()
+                    !current.notes.isNullOrBlank() ||
+                    !current.activityType.isNullOrBlank() ||
+                    !current.weather.isNullOrBlank() ||
+                    current.rating != null
                 )
         ) {
             Surface(
@@ -381,9 +389,36 @@ fun SessionDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        current.rating?.takeIf { it in 1..5 }?.let { r ->
+                            Text(
+                                text = "★ $r/5",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = AlpineOrange,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(AlpineOrange.copy(alpha = 0.14f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        current.activityType?.takeIf { it.isNotBlank() }?.let { act ->
+                            Text(
+                                text = act,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = primaryColor,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(primaryColor.copy(alpha = 0.14f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                         current.snowCondition?.takeIf { it.isNotBlank() }?.let { cond ->
                             Text(
                                 text = cond,
@@ -394,6 +429,16 @@ fun SessionDetailScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(primaryColor.copy(alpha = 0.14f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        current.weather?.takeIf { it.isNotBlank() }?.let { w ->
+                            Text(
+                                text = w,
+                                style = MaterialTheme.typography.labelSmall.copy(color = mutedColor),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
@@ -451,7 +496,14 @@ fun SessionDetailScreen(
                     value = Formatters.formatDistance(current.totalDistance3dM, unitSystem),
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
+                        .fillMaxHeight(),
+                    subtitle = if (current.descentDistance3dM > 0f) {
+                        stringResource(
+                            R.string.detail_dist_split_sub,
+                            Formatters.formatDistance(current.descentDistance3dM, unitSystem),
+                            Formatters.formatDistance(current.ascentDistance3dM, unitSystem)
+                        )
+                    } else null
                 )
                 MetricCard(
                     label = stringResource(R.string.metric_runs_lifts),
@@ -1055,6 +1107,8 @@ private fun SegmentRow(
 }
 
 private val SNOW_CONDITIONS = listOf("Powder", "Groomed", "Packed", "Icy", "Spring", "Variable")
+private val ACTIVITY_TYPES = listOf("Skiing", "Snowboarding", "Touring")
+private val WEATHER_TYPES = listOf("Sunny", "Partly Cloudy", "Cloudy", "Snowing", "Foggy")
 
 @Composable
 private fun EditSessionDialog(
@@ -1068,7 +1122,10 @@ private fun EditSessionDialog(
         country: String?,
         snowCondition: String?,
         gear: String?,
-        notes: String?
+        notes: String?,
+        activityType: String?,
+        weather: String?,
+        rating: Int?
     ) -> Unit
 ) {
     var resortName by remember { mutableStateOf(session.resortName) }
@@ -1076,6 +1133,9 @@ private fun EditSessionDialog(
         mutableStateOf(session.resortId?.let { id -> allResorts.firstOrNull { it.id == id } })
     }
     var snowCondition by remember { mutableStateOf(session.snowCondition.orEmpty()) }
+    var activityType by remember { mutableStateOf(session.activityType.orEmpty()) }
+    var weather by remember { mutableStateOf(session.weather.orEmpty()) }
+    var rating by remember { mutableStateOf(session.rating ?: 0) }
     var gear by remember { mutableStateOf(session.gear.orEmpty()) }
     var notes by remember { mutableStateOf(session.notes.orEmpty()) }
 
@@ -1133,6 +1193,47 @@ private fun EditSessionDialog(
                         )
                     }
                 }
+                Text(stringResource(R.string.detail_edit_activity), style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ACTIVITY_TYPES.forEach { act ->
+                        FilterChip(
+                            selected = activityType == act,
+                            onClick = { activityType = if (activityType == act) "" else act },
+                            label = { Text(act) }
+                        )
+                    }
+                }
+                Text(stringResource(R.string.detail_edit_weather), style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    WEATHER_TYPES.forEach { w ->
+                        FilterChip(
+                            selected = weather == w,
+                            onClick = { weather = if (weather == w) "" else w },
+                            label = { Text(w) }
+                        )
+                    }
+                }
+                Text(stringResource(R.string.detail_edit_rating), style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (star in 1..5) {
+                        IconButton(
+                            onClick = { rating = if (rating == star) 0 else star },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (star <= rating) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                contentDescription = "$star",
+                                tint = if (star <= rating) AlpineOrange else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = gear,
                     onValueChange = { gear = it },
@@ -1163,7 +1264,10 @@ private fun EditSessionDialog(
                         r?.country ?: if (cleanName == session.resortName) session.country else null,
                         snowCondition.trim().ifBlank { null },
                         gear.trim().ifBlank { null },
-                        notes.trim().ifBlank { null }
+                        notes.trim().ifBlank { null },
+                        activityType.trim().ifBlank { null },
+                        weather.trim().ifBlank { null },
+                        rating.takeIf { it in 1..5 }
                     )
                 }
             ) {

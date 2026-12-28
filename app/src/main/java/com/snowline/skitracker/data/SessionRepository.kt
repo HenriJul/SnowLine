@@ -234,7 +234,10 @@ class SessionRepository(
         country: String?,
         snowCondition: String?,
         gear: String?,
-        notes: String?
+        notes: String?,
+        activityType: String? = null,
+        weather: String? = null,
+        rating: Int? = null
     ) = withContext(writeDispatcher) {
         val db = dbHelper.writableDatabase
         val cv = ContentValues().apply {
@@ -245,6 +248,9 @@ class SessionRepository(
             put("snow_condition", snowCondition)
             put("gear", gear)
             put("notes", notes)
+            put("activity_type", activityType)
+            put("weather", weather)
+            if (rating != null) put("rating", rating) else putNull("rating")
         }
         db.update("sessions", cv, "id = ?", arrayOf(sessionId))
         _sessions.value = queryAllSessions()
@@ -370,8 +376,11 @@ class SessionRepository(
         put("total_vertical_drop_m", s.totalVerticalDropM)
         put("total_vertical_gain_m", s.totalVerticalGainM)
         put("total_distance_3d_m", s.totalDistance3dM)
+        put("descent_distance_3d_m", s.descentDistance3dM)
+        put("ascent_distance_3d_m", s.ascentDistance3dM)
         put("max_speed_mps", s.maxSpeedMps)
         put("avg_downhill_speed_mps", s.avgDownhillSpeedMps)
+        put("avg_ascent_speed_mps", s.avgAscentSpeedMps)
         put("max_altitude_m", s.maxAltitudeM)
         put("min_altitude_m", s.minAltitudeM)
         put("max_slope_deg", s.maxSlopeDeg)
@@ -385,6 +394,9 @@ class SessionRepository(
         put("snow_condition", s.snowCondition)
         put("gear", s.gear)
         put("notes", s.notes)
+        put("activity_type", s.activityType)
+        put("weather", s.weather)
+        if (s.rating != null) put("rating", s.rating) else putNull("rating")
     }
 
     private fun readSession(c: Cursor) = SkiSession(
@@ -399,8 +411,11 @@ class SessionRepository(
         totalVerticalDropM = c.getFloat(c.getColumnIndexOrThrow("total_vertical_drop_m")),
         totalVerticalGainM = c.getFloat(c.getColumnIndexOrThrow("total_vertical_gain_m")),
         totalDistance3dM = c.getFloat(c.getColumnIndexOrThrow("total_distance_3d_m")),
+        descentDistance3dM = c.getFloatOrZero("descent_distance_3d_m"),
+        ascentDistance3dM = c.getFloatOrZero("ascent_distance_3d_m"),
         maxSpeedMps = c.getFloat(c.getColumnIndexOrThrow("max_speed_mps")),
         avgDownhillSpeedMps = c.getFloat(c.getColumnIndexOrThrow("avg_downhill_speed_mps")),
+        avgAscentSpeedMps = c.getFloatOrZero("avg_ascent_speed_mps"),
         maxAltitudeM = c.getFloat(c.getColumnIndexOrThrow("max_altitude_m")),
         minAltitudeM = c.getFloat(c.getColumnIndexOrThrow("min_altitude_m")),
         maxSlopeDeg = c.getFloat(c.getColumnIndexOrThrow("max_slope_deg")),
@@ -413,12 +428,25 @@ class SessionRepository(
         pausedDurationSec = c.getLong(c.getColumnIndexOrThrow("paused_duration_sec")),
         snowCondition = c.getNullableString("snow_condition"),
         gear = c.getNullableString("gear"),
-        notes = c.getNullableString("notes")
+        notes = c.getNullableString("notes"),
+        activityType = c.getNullableString("activity_type"),
+        weather = c.getNullableString("weather"),
+        rating = c.getNullableInt("rating")
     )
 
     private fun Cursor.getNullableString(columnName: String): String? {
         val idx = getColumnIndex(columnName)
         return if (idx < 0 || isNull(idx)) null else getString(idx)
+    }
+
+    private fun Cursor.getNullableInt(columnName: String): Int? {
+        val idx = getColumnIndex(columnName)
+        return if (idx < 0 || isNull(idx)) null else getInt(idx)
+    }
+
+    private fun Cursor.getFloatOrZero(columnName: String): Float {
+        val idx = getColumnIndex(columnName)
+        return if (idx < 0 || isNull(idx)) 0f else getFloat(idx)
     }
 
     private fun readSegment(c: Cursor) = TrackSegment(

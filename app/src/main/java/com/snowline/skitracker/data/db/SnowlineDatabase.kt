@@ -51,7 +51,13 @@ class SnowlineDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 paused_duration_sec INTEGER NOT NULL DEFAULT 0,
                 snow_condition TEXT,
                 gear TEXT,
-                notes TEXT
+                notes TEXT,
+                descent_distance_3d_m REAL NOT NULL DEFAULT 0,
+                ascent_distance_3d_m REAL NOT NULL DEFAULT 0,
+                avg_ascent_speed_mps REAL NOT NULL DEFAULT 0,
+                activity_type TEXT,
+                weather TEXT,
+                rating INTEGER
             )
             """.trimIndent()
         )
@@ -125,10 +131,18 @@ class SnowlineDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             db.execSQL("ALTER TABLE sessions ADD COLUMN gear TEXT")
             db.execSQL("ALTER TABLE sessions ADD COLUMN notes TEXT")
         }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE sessions ADD COLUMN descent_distance_3d_m REAL NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE sessions ADD COLUMN ascent_distance_3d_m REAL NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE sessions ADD COLUMN avg_ascent_speed_mps REAL NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE sessions ADD COLUMN activity_type TEXT")
+            db.execSQL("ALTER TABLE sessions ADD COLUMN weather TEXT")
+            db.execSQL("ALTER TABLE sessions ADD COLUMN rating INTEGER")
+        }
     }
 
     companion object {
         private const val DB_NAME = "snowline.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
     }
 }

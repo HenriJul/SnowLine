@@ -161,7 +161,11 @@
     <string name="detail_edit_title">Skitag bearbeiten</string>
     <string name="detail_edit_resort">Skigebiet</string>
     <string name="detail_edit_snow">Schneeverhältnisse</string>
+    <string name="detail_edit_activity">Aktivität</string>
+    <string name="detail_edit_weather">Wetter</string>
+    <string name="detail_edit_rating">Bewertung</string>
     <string name="detail_edit_gear">Ski / Ausrüstung</string>
+    <string name="detail_dist_split_sub">Ski %1$s · Lift %2$s</string>
     <string name="detail_edit_gear_hint">z. B. Salomon QST 98</string>
     <string name="detail_edit_notes">Notizen</string>
     <string name="detail_trim_title">Track-Ende kürzen</string>

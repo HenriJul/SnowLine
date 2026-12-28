@@ -77,6 +77,8 @@ class RunSegmentationEngine(
     private var totalVertDropM: Float = 0f
     private var totalVertGainM: Float = 0f
     private var totalDistance3dM: Float = 0f
+    private var descentDistance3dM: Float = 0f
+    private var ascentDistance3dM: Float = 0f
     private var maxSpeedMps: Float = 0f
     private var maxAltitudeM: Float = Float.NEGATIVE_INFINITY
     private var minAltitudeM: Float = Float.POSITIVE_INFINITY
@@ -88,6 +90,8 @@ class RunSegmentationEngine(
     private var pausedDurationSec: Long = 0L
     private var downhillMovingDistM: Double = 0.0
     private var downhillMovingTimeSec: Double = 0.0
+    private var ascentMovingDistM: Double = 0.0
+    private var ascentMovingTimeSec: Double = 0.0
     private var runCount: Int = 0
     private var liftCount: Int = 0
     private var nextSegmentIndex: Int = 1
@@ -121,6 +125,8 @@ class RunSegmentationEngine(
         totalVertDropM = 0f
         totalVertGainM = 0f
         totalDistance3dM = 0f
+        descentDistance3dM = 0f
+        ascentDistance3dM = 0f
         maxSpeedMps = 0f
         maxAltitudeM = Float.NEGATIVE_INFINITY
         minAltitudeM = Float.POSITIVE_INFINITY
@@ -132,6 +138,8 @@ class RunSegmentationEngine(
         pausedDurationSec = 0L
         downhillMovingDistM = 0.0
         downhillMovingTimeSec = 0.0
+        ascentMovingDistM = 0.0
+        ascentMovingTimeSec = 0.0
         runCount = 0
         liftCount = 0
         nextSegmentIndex = 1
@@ -210,6 +218,7 @@ class RunSegmentationEngine(
             when (currentState) {
                 ActivityState.SKIING -> {
                     skiingDurationSec += dtSec.toLong()
+                    descentDistance3dM += dDist3d
                     if (point.speedMps > 0.8f) {
                         activeSegmentMovingDurationSec += dtSec.toLong()
                         activeSegmentDownhillDistM += dDist3d
@@ -225,6 +234,11 @@ class RunSegmentationEngine(
                 }
                 ActivityState.ON_LIFT -> {
                     liftDurationSec += dtSec.toLong()
+                    ascentDistance3dM += dDist3d
+                    if (point.speedMps > 0.5f) {
+                        ascentMovingDistM += dDist3d
+                        ascentMovingTimeSec += dtSec
+                    }
                     if (dAlt > 0f) totalVertGainM += dAlt
                     if (point.speedMps > activeSegmentMaxSpeedMps) activeSegmentMaxSpeedMps = point.speedMps
                 }
@@ -374,6 +388,11 @@ class RunSegmentationEngine(
         } else {
             0f
         }
+        val avgAscent = if (ascentMovingTimeSec > 0.5) {
+            (ascentMovingDistM / ascentMovingTimeSec).toFloat()
+        } else {
+            0f
+        }
         return SkiSession(
             id = sessionId,
             startTimeMs = startTimeMs,
@@ -386,8 +405,11 @@ class RunSegmentationEngine(
             totalVerticalDropM = totalVertDropM,
             totalVerticalGainM = totalVertGainM,
             totalDistance3dM = totalDistance3dM,
+            descentDistance3dM = descentDistance3dM,
+            ascentDistance3dM = ascentDistance3dM,
             maxSpeedMps = maxSpeedMps,
             avgDownhillSpeedMps = avgDownhill,
+            avgAscentSpeedMps = avgAscent,
             maxAltitudeM = if (maxAltitudeM.isFinite()) maxAltitudeM else 0f,
             minAltitudeM = if (minAltitudeM.isFinite()) minAltitudeM else 0f,
             maxSlopeDeg = maxSlopeDeg,

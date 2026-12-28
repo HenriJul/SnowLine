@@ -472,13 +472,24 @@ private fun SessionCard(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (!session.snowCondition.isNullOrBlank() || !session.gear.isNullOrBlank()) {
+            if (!session.snowCondition.isNullOrBlank() ||
+                !session.gear.isNullOrBlank() ||
+                !session.weather.isNullOrBlank() ||
+                session.rating != null
+            ) {
                 Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    session.rating?.takeIf { it in 1..5 }?.let { r ->
+                        MetadataTag("★ $r", AlpineOrange)
+                    }
                     session.snowCondition?.takeIf { it.isNotBlank() }?.let { cond ->
                         MetadataTag(cond, MaterialTheme.colorScheme.primary)
+                    }
+                    session.weather?.takeIf { it.isNotBlank() }?.let { w ->
+                        MetadataTag(w, MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     session.gear?.takeIf { it.isNotBlank() }?.let { gear ->
                         MetadataTag(gear, MaterialTheme.colorScheme.onSurfaceVariant)
