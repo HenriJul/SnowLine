@@ -1,0 +1,30 @@
+# Gradle & Kotlin
+.gradle/
+.kotlin/
+build/
+app/build/
+core-engine/build/
+captures/
+
+# Local machine configuration
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# OS / Diagnostics
+.DS_Store
+Thumbs.db
+*.hprof
+*.log
+
+# Build artifacts & signing keys
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore

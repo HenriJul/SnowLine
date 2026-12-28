@@ -1,0 +1,37 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left main peak (fills adaptive safe zone nicely) -->
+    <path
+        android:fillColor="#223B52"
+        android:pathData="M14,82 L44,28 L66,64 L78,44 L96,82 Z" />
+    <!-- Secondary sunlit ridge facet -->
+    <path
+        android:fillColor="#2D4F6C"
+        android:pathData="M44,28 L55,48 L46,56 L36,46 Z" />
+    <!-- Glacier cyan snow cap on main peak -->
+    <path
+        android:fillColor="#5CE1E6"
+        android:pathData="M44,28 L55,46 L48,43 L43,50 L37,44 Z" />
+    <!-- Crisp summit snow cap on right peak -->
+    <path
+        android:fillColor="#EDF7FB"
+        android:pathData="M78,44 L86,60 L79,57 L74,62 L69,56 Z" />
+    <!-- Bold alpine orange carved ski track -->
+    <path
+        android:pathData="M24,78 C38,61 48,69 60,57 C69,48 77,49 87,39"
+        android:strokeColor="#FF7A2F"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="5.2" />
+    <!-- Subtle bright edge highlight on track -->
+    <path
+        android:pathData="M25,77 C39,60 49,68 61,56 C70,47 78,48 87,39"
+        android:strokeAlpha="0.45"
+        android:strokeColor="#FFFFD4B8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.4" />
+</vector>

@@ -1,0 +1,660 @@
+package com.snowline.skitracker.data
+
+import com.snowline.engine.model.GeoPoint
+import com.snowline.engine.model.Resort
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.hypot
+
+data class DailyForecast(
+    val date: String,
+    val snowfallCm: Float,
+    val tempMaxC: Float,
+    val tempMinC: Float
+)
+
+/**
+ * Blended multi-model alpine weather combining **MET Norway (Locationforecast 2.0 / Yr.no)**
+ * and **Open-Meteo Dual-Elevation (Base & Summit)** with zero API keys required.
+ */
+data class MountainWeather(
+    val baseTempC: Float,
+    val baseFeelsLikeC: Float,
+    val summitTempC: Float,
+    val summitFeelsLikeC: Float,
+    val windKmh: Float,
+    val windGustsKmh: Float,
+    val freezingLevelM: Int?,
+    val snowDepthCm: Int,
+    val freshSnow72hCm: Float,
+    val cloudCoverPct: Int?,
+    val seaLevelPressureHpa: Float?,
+    val conditionLabel: String,
+    val snowQualityLabel: String,
+    val isWindHoldRisk: Boolean,
+    val sourceLabel: String,
+    val forecast: List<DailyForecast>
+)
+
+data class DifficultyStats(
+    val count: Int,
+    val lengthKm: Float
+)
+
+data class OpenSkiMapDetails(
+    val openSkiMapId: String,
+    val skimapId: String?,
+    val status: String?,
+    val officialWebsite: String?,
+    val green: DifficultyStats,
+    val blue: DifficultyStats,
+    val red: DifficultyStats,
+    val black: DifficultyStats,
+    val totalRunKm: Float,
+    val totalLifts: Int
+)
+
+data class ResortOnlineBundle(
+    val resortId: String,
+    val weather: MountainWeather?,
+    val openSkiMap: OpenSkiMapDetails?,
+    val wikiSummary: String?,
+    val heroImageUrl: String?,
+    val officialMapImageUrl: String?,
+    val officialMapPageUrl: String?,
+    val skiresortPricesUrl: String,
+    val skiresortMapUrl: String,
+    val skiresortSnowReportUrl: String,
+    val openSkiMapUrl: String?,
+    val fetchedAtMs: Long = System.currentTimeMillis()
+)
+
+private data class OpenMeteoDual(
+    val baseTempC: Float,
+    val baseFeelsLikeC: Float,
+    val summitTempC: Float,
+    val summitFeelsLikeC: Float,
+    val windKmh: Float,
+    val windGustsKmh: Float,
+    val snowDepthCm: Int,
+    val freezingLevelM: Int?,
+    val weatherCode: Int,
+    val forecast: List<DailyForecast>
+)
+
+private data class MetNorwayReading(
+    val summitTempC: Float,
+    val windKmh: Float,
+    val cloudCoverPct: Int?,
+    val seaLevelPressureHpa: Float?
+)
+
+/**
+ * Connects Snowline to free, no-API-key online snow & ski resort platforms:
+ * - **MET Norway (Locationforecast 2.0 / Yr.no)** + **Open-Meteo Dual-Elevation** blended alpine weather
+ * - **OpenSkiMap** (`api.openskimap.org` — global resort search, run/lift statistics, website & SkiMap.org ID)
+ * - **Wikipedia REST API** (overview & hero photo)
+ * - **Wikimedia Commons** (public/official ski trail map image lookup)
+ * - **Skiresort.com** deep links for live lift-pass prices, snow reports, and official trail maps
+ */
+class ResortOnlineRepository {
+
+    private val bundleCache = ConcurrentHashMap<String, ResortOnlineBundle>()
+    private val weatherCache = ConcurrentHashMap<String, Pair<Long, MountainWeather>>()
+    private val cacheTtlMs = 20L * 60L * 1000L // 20 minutes
+
+    suspend fun fetchWeatherOnly(resort: Resort): MountainWeather? = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        bundleCache[resort.id]?.let { cached ->
+            if (now - cached.fetchedAtMs < cacheTtlMs && cached.weather != null) {
+                return@withContext cached.weather
+            }
+        }
+        weatherCache[resort.id]?.let { (ts, weather) ->
+            if (now - ts < cacheTtlMs) {
+                return@withContext weather
+            }
+        }
+        val fetched = runCatching { fetchBlendedWeather(resort) }.getOrNull() ?: return@withContext null
+        weatherCache[resort.id] = now to fetched
+        fetched
+    }
+
+    suspend fun searchGlobalResorts(query: String): List<Resort> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.length < 2) return@withContext emptyList()
+        val encoded = URLEncoder.encode(trimmed, "UTF-8")
+        val body = httpGet("https://api.openskimap.org/search?query=$encoded") ?: return@withContext emptyList()
+        runCatching {
+            val arr = JSONArray(body)
+            val out = ArrayList<Resort>(minOf(arr.length(), 20))
+            for (i in 0 until minOf(arr.length(), 20)) {
+                val feat = arr.optJSONObject(i) ?: continue
+                val props = feat.optJSONObject("properties") ?: continue
+                if (props.optString("type") != "skiArea") continue
+                val name = props.optString("name").takeIf { it.isNotBlank() } ?: continue
+                val id = props.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val (lat, lon) = extractCentroid(feat.optJSONObject("geometry")) ?: continue
+                val place = props.optJSONArray("places")?.optJSONObject(0)
+                    ?.optJSONObject("localized")?.optJSONObject("en")
+                val country = place?.optString("country").orEmpty().ifBlank { "Global" }
+                val region = place?.optString("region").orEmpty()
+                val stats = parseOpenSkiMapStats(props)
+                val (baseM, summitM) = extractElevationBand(props)
+                val website = props.optJSONArray("websites")?.optString(0)?.takeIf { it.isNotBlank() }
+                val poly = listOf(
+                    GeoPoint(lat - 0.02, lon - 0.02),
+                    GeoPoint(lat - 0.02, lon + 0.02),
+                    GeoPoint(lat + 0.02, lon + 0.02),
+                    GeoPoint(lat + 0.02, lon - 0.02)
+                )
+                out.add(
+                    Resort(
+                        id = "osm_$id",
+                        name = name,
+                        parentArea = null,
+                        country = country,
+                        region = region,
+                        centroidLat = lat,
+                        centroidLon = lon,
+                        baseElevationM = baseM,
+                        summitElevationM = summitM,
+                        boundary = poly,
+                        dayPassPrice = null,
+                        slopesKm = stats?.totalRunKm?.toInt()?.takeIf { it > 0 },
+                        liftsCount = stats?.totalLifts?.takeIf { it > 0 },
+                        websiteUrl = website,
+                        skiresortSlug = slugify(name)
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun fetchResortBundle(resort: Resort): ResortOnlineBundle = withContext(Dispatchers.IO) {
+        bundleCache[resort.id]?.let { cached ->
+            if (System.currentTimeMillis() - cached.fetchedAtMs < cacheTtlMs) {
+                return@withContext cached
+            }
+        }
+
+        val bundle = coroutineScope {
+            val weatherDef = async { runCatching { fetchBlendedWeather(resort) }.getOrNull() }
+            val osmDef = async { runCatching { fetchOpenSkiMapDetails(resort) }.getOrNull() }
+            val wikiDef = async { runCatching { fetchWikipediaSummary(resort) }.getOrDefault(null to null) }
+            val mapImgDef = async {
+                resort.officialMapImageUrl
+                    ?: runCatching { fetchCommonsTrailMapImage(resort) }.getOrNull()
+            }
+
+            val weather = weatherDef.await()
+            if (weather != null) {
+                weatherCache[resort.id] = System.currentTimeMillis() to weather
+            }
+            val openSkiMap = osmDef.await()
+            val (wikiSummary, heroUrl) = wikiDef.await()
+            val mapImage = mapImgDef.await()
+
+            val slug = resort.skiresortSlug?.takeIf { it.isNotBlank() } ?: slugify(resort.name)
+            val skiresortPricesUrl = "https://www.skiresort.com/en/ski-resort/$slug/ski-passes/"
+            val skiresortMapUrl = "https://www.skiresort.com/en/ski-resort/$slug/trail-map/"
+            val skiresortSnowReportUrl = "https://www.skiresort.com/en/ski-resort/$slug/snow-report/"
+            val skimapPageUrl = openSkiMap?.skimapId?.let { "https://skimap.org/skiareas/view/$it" }
+            val openSkiMapUrl = openSkiMap?.openSkiMapId?.let { "https://openskimap.org/?obj=$it" }
+
+            ResortOnlineBundle(
+                resortId = resort.id,
+                weather = weather,
+                openSkiMap = openSkiMap,
+                wikiSummary = wikiSummary,
+                heroImageUrl = heroUrl,
+                officialMapImageUrl = mapImage,
+                officialMapPageUrl = skimapPageUrl ?: skiresortMapUrl,
+                skiresortPricesUrl = skiresortPricesUrl,
+                skiresortMapUrl = skiresortMapUrl,
+                skiresortSnowReportUrl = skiresortSnowReportUrl,
+                openSkiMapUrl = openSkiMapUrl
+            )
+        }
+        bundleCache[resort.id] = bundle
+        bundle
+    }
+
+    private suspend fun fetchBlendedWeather(resort: Resort): MountainWeather? = coroutineScope {
+        val openMeteoDef = async { runCatching { fetchOpenMeteoDual(resort) }.getOrNull() }
+        val metNoDef = async { runCatching { fetchMetNorway(resort) }.getOrNull() }
+
+        val om = openMeteoDef.await()
+        val met = metNoDef.await()
+        if (om == null && met == null) return@coroutineScope null
+
+        val summitTemp = when {
+            om != null && met != null -> (om.summitTempC + met.summitTempC) * 0.5f
+            om != null -> om.summitTempC
+            else -> met!!.summitTempC
+        }
+        val elevDiffM = (resort.summitElevationM - resort.baseElevationM).coerceAtLeast(0)
+        val lapseOffset = elevDiffM * 0.0065f
+        val baseTemp = om?.baseTempC ?: (summitTemp + lapseOffset)
+
+        val windKmh = when {
+            om != null && met != null -> (om.windKmh + met.windKmh) * 0.5f
+            om != null -> om.windKmh
+            else -> met!!.windKmh
+        }
+        val gustsKmh = maxOf(om?.windGustsKmh ?: 0f, windKmh * 1.35f)
+        val summitFeels = om?.summitFeelsLikeC ?: estimateWindChill(summitTemp, windKmh)
+        val baseFeels = om?.baseFeelsLikeC ?: estimateWindChill(baseTemp, windKmh * 0.7f)
+
+        val forecast = om?.forecast ?: emptyList()
+        val fresh72h = forecast.take(3).sumOf { it.snowfallCm.toDouble() }.toFloat()
+        val freezeLevel = om?.freezingLevelM
+        val snowQuality = classifySnowQuality(freezeLevel, resort.baseElevationM, resort.summitElevationM, baseTemp, summitTemp)
+        val sourceLabel = when {
+            om != null && met != null -> "MET Norway + Open-Meteo"
+            met != null -> "MET Norway (Yr.no)"
+            else -> "Open-Meteo (Base/Summit)"
+        }
+        val condLabel = when {
+            om != null -> wmoLabel(om.weatherCode)
+            (met?.cloudCoverPct ?: 0) >= 75 -> "Overcast"
+            (met?.cloudCoverPct ?: 0) >= 35 -> "Partly cloudy"
+            else -> "Clear"
+        }
+
+        MountainWeather(
+            baseTempC = baseTemp,
+            baseFeelsLikeC = baseFeels,
+            summitTempC = summitTemp,
+            summitFeelsLikeC = summitFeels,
+            windKmh = windKmh,
+            windGustsKmh = gustsKmh,
+            freezingLevelM = freezeLevel,
+            snowDepthCm = om?.snowDepthCm ?: 0,
+            freshSnow72hCm = fresh72h,
+            cloudCoverPct = met?.cloudCoverPct,
+            seaLevelPressureHpa = met?.seaLevelPressureHpa,
+            conditionLabel = condLabel,
+            snowQualityLabel = snowQuality,
+            isWindHoldRisk = gustsKmh >= 60f || windKmh >= 45f,
+            sourceLabel = sourceLabel,
+            forecast = forecast
+        )
+    }
+
+    private fun fetchOpenMeteoDual(resort: Resort): OpenMeteoDual? {
+        val baseElev = resort.baseElevationM.coerceAtLeast(0)
+        val summitElev = resort.summitElevationM.coerceAtLeast(baseElev)
+        val url = String.format(
+            Locale.US,
+            "https://api.open-meteo.com/v1/forecast?latitude=%.4f,%.4f&longitude=%.4f,%.4f" +
+                "&elevation=%d,%d" +
+                "&current=temperature_2m,apparent_temperature,wind_speed_10m,wind_gusts_10m,snow_depth,weather_code" +
+                "&hourly=freezing_level_height" +
+                "&daily=snowfall_sum,temperature_2m_max,temperature_2m_min&forecast_days=5&timezone=auto",
+            resort.centroidLat, resort.centroidLat,
+            resort.centroidLon, resort.centroidLon,
+            baseElev, summitElev
+        )
+        val body = httpGet(url)?.trim() ?: return null
+        val baseObj: JSONObject
+        val summitObj: JSONObject
+        if (body.startsWith("[")) {
+            val arr = JSONArray(body)
+            if (arr.length() < 2) return null
+            baseObj = arr.getJSONObject(0)
+            summitObj = arr.getJSONObject(1)
+        } else {
+            val single = JSONObject(body)
+            baseObj = single
+            summitObj = single
+        }
+
+        val baseCur = baseObj.optJSONObject("current") ?: return null
+        val summitCur = summitObj.optJSONObject("current") ?: baseCur
+        val baseTemp = baseCur.optDouble("temperature_2m", Double.NaN).toFloat()
+        val summitTemp = summitCur.optDouble("temperature_2m", Double.NaN).toFloat()
+        if (baseTemp.isNaN() || summitTemp.isNaN()) return null
+
+        val baseFeels = baseCur.optDouble("apparent_temperature", baseTemp.toDouble()).toFloat()
+        val summitFeels = summitCur.optDouble("apparent_temperature", summitTemp.toDouble()).toFloat()
+        val wind = summitCur.optDouble("wind_speed_10m", 0.0).toFloat()
+        val gusts = summitCur.optDouble("wind_gusts_10m", wind.toDouble()).toFloat()
+        val snowM = summitCur.optDouble("snow_depth", 0.0)
+        val wmo = summitCur.optInt("weather_code", 0)
+
+        // Match current hour's freezing level height
+        var freezeM: Int? = null
+        val hourly = summitObj.optJSONObject("hourly")
+        val curHourPrefix = summitCur.optString("time").take(13) // "YYYY-MM-DDTHH"
+        if (hourly != null) {
+            val times = hourly.optJSONArray("time")
+            val levels = hourly.optJSONArray("freezing_level_height")
+            if (times != null && levels != null) {
+                var idx = 0
+                for (i in 0 until times.length()) {
+                    if (times.optString(i).startsWith(curHourPrefix)) {
+                        idx = i
+                        break
+                    }
+                }
+                val lv = levels.optDouble(idx, Double.NaN)
+                if (!lv.isNaN()) freezeM = lv.toInt().coerceAtLeast(0)
+            }
+        }
+
+        // Base-level daily temps + summit snowfall
+        val forecast = ArrayList<DailyForecast>(5)
+        val baseDaily = baseObj.optJSONObject("daily")
+        val summitDaily = summitObj.optJSONObject("daily") ?: baseDaily
+        if (baseDaily != null) {
+            val dates = baseDaily.optJSONArray("time")
+            val maxs = baseDaily.optJSONArray("temperature_2m_max")
+            val mins = baseDaily.optJSONArray("temperature_2m_min")
+            val snows = summitDaily?.optJSONArray("snowfall_sum")
+            val n = dates?.length() ?: 0
+            for (i in 0 until n) {
+                forecast.add(
+                    DailyForecast(
+                        date = dates?.optString(i).orEmpty(),
+                        snowfallCm = snows?.optDouble(i, 0.0)?.toFloat() ?: 0f,
+                        tempMaxC = maxs?.optDouble(i, 0.0)?.toFloat() ?: 0f,
+                        tempMinC = mins?.optDouble(i, 0.0)?.toFloat() ?: 0f
+                    )
+                )
+            }
+        }
+
+        return OpenMeteoDual(
+            baseTempC = baseTemp,
+            baseFeelsLikeC = baseFeels,
+            summitTempC = summitTemp,
+            summitFeelsLikeC = summitFeels,
+            windKmh = wind,
+            windGustsKmh = gusts,
+            snowDepthCm = (snowM * 100.0).toInt().coerceAtLeast(0),
+            freezingLevelM = freezeM,
+            weatherCode = wmo,
+            forecast = forecast
+        )
+    }
+
+    private fun fetchMetNorway(resort: Resort): MetNorwayReading? {
+        val elev = resort.summitElevationM.coerceAtLeast(0)
+        val url = String.format(
+            Locale.US,
+            "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=%.4f&lon=%.4f&altitude=%d",
+            resort.centroidLat,
+            resort.centroidLon,
+            elev
+        )
+        val body = httpGet(
+            url,
+            userAgent = "SnowlineAndroid/1.0 (https://github.com/snowline-app)"
+        ) ?: return null
+        val instant = JSONObject(body)
+            .optJSONObject("properties")
+            ?.optJSONArray("timeseries")
+            ?.optJSONObject(0)
+            ?.optJSONObject("data")
+            ?.optJSONObject("instant")
+            ?.optJSONObject("details") ?: return null
+        val temp = instant.optDouble("air_temperature", Double.NaN).toFloat()
+        if (temp.isNaN()) return null
+        val windMps = instant.optDouble("wind_speed", 0.0).toFloat()
+        val clouds = instant.optDouble("cloud_area_fraction", Double.NaN)
+        val pressure = instant.optDouble("air_pressure_at_sea_level", Double.NaN)
+        return MetNorwayReading(
+            summitTempC = temp,
+            windKmh = windMps * 3.6f,
+            cloudCoverPct = if (!clouds.isNaN()) clouds.toInt() else null,
+            seaLevelPressureHpa = if (!pressure.isNaN()) pressure.toFloat() else null
+        )
+    }
+
+    private fun classifySnowQuality(
+        freezingLevelM: Int?,
+        baseElevM: Int,
+        summitElevM: Int,
+        baseTempC: Float,
+        summitTempC: Float
+    ): String = when {
+        freezingLevelM != null && summitElevM > 0 && freezingLevelM < baseElevM -> "Cold & dry snow"
+        freezingLevelM != null && summitElevM > 0 && freezingLevelM <= summitElevM -> "Firm summit · soft base"
+        summitTempC <= -4f && baseTempC <= 0f -> "Cold & dry snow"
+        baseTempC > 2f -> "Warm / spring snow"
+        else -> "Packed winter snow"
+    }
+
+    private fun estimateWindChill(tempC: Float, windKmh: Float): Float {
+        if (tempC > 10f || windKmh < 4.8f) return tempC
+        val v = Math.pow(windKmh.toDouble(), 0.16)
+        return (13.12 + 0.6215 * tempC - 11.37 * v + 0.3965 * tempC * v).toFloat()
+    }
+
+    private fun fetchOpenSkiMapDetails(resort: Resort): OpenSkiMapDetails? {
+        val cleanQuery = resort.name.substringBefore(",").substringBefore("–").trim()
+        val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
+        val body = httpGet("https://api.openskimap.org/search?query=$encoded") ?: return null
+        val arr = JSONArray(body)
+        var bestProps: JSONObject? = null
+        var bestScore = Double.POSITIVE_INFINITY
+
+        for (i in 0 until arr.length()) {
+            val feat = arr.optJSONObject(i) ?: continue
+            val props = feat.optJSONObject("properties") ?: continue
+            if (props.optString("type") != "skiArea") continue
+            val (lat, lon) = extractCentroid(feat.optJSONObject("geometry")) ?: continue
+            val dist = hypot(lat - resort.centroidLat, lon - resort.centroidLon)
+            if (dist < bestScore) {
+                bestScore = dist
+                bestProps = props
+            }
+        }
+        val props = bestProps ?: return null
+        if (bestScore > 0.35) return null
+        return parseOpenSkiMapStats(props)
+    }
+
+    private fun parseOpenSkiMapStats(props: JSONObject): OpenSkiMapDetails? {
+        val id = props.optString("id").takeIf { it.isNotBlank() } ?: return null
+        var skimapId: String? = null
+        val sources = props.optJSONArray("sources")
+        if (sources != null) {
+            for (i in 0 until sources.length()) {
+                val src = sources.optJSONObject(i) ?: continue
+                if (src.optString("type") == "skimap.org") {
+                    skimapId = src.optString("id").takeIf { it.isNotBlank() }
+                    break
+                }
+            }
+        }
+        val website = props.optJSONArray("websites")?.optString(0)?.takeIf { it.isNotBlank() }
+        val status = props.optString("status").takeIf { it.isNotBlank() }
+        val stats = props.optJSONObject("statistics")
+        val byDiff = stats?.optJSONObject("runs")
+            ?.optJSONObject("byActivity")
+            ?.optJSONObject("downhill")
+            ?.optJSONObject("byDifficulty")
+
+        fun diffStats(key: String): DifficultyStats {
+            val o = byDiff?.optJSONObject(key) ?: return DifficultyStats(0, 0f)
+            return DifficultyStats(
+                count = o.optInt("count", 0),
+                lengthKm = o.optDouble("lengthInKm", 0.0).toFloat()
+            )
+        }
+
+        val green = diffStats("novice")
+        val blue = diffStats("easy")
+        val red = diffStats("intermediate")
+        val black = diffStats("advanced")
+        val expert = diffStats("expert")
+        val combinedBlack = DifficultyStats(black.count + expert.count, black.lengthKm + expert.lengthKm)
+        val totalKm = green.lengthKm + blue.lengthKm + red.lengthKm + combinedBlack.lengthKm
+
+        var totalLifts = 0
+        val liftByType = stats?.optJSONObject("lifts")?.optJSONObject("byType")
+        if (liftByType != null) {
+            val keys = liftByType.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                totalLifts += liftByType.optJSONObject(k)?.optInt("count", 0) ?: 0
+            }
+        }
+
+        return OpenSkiMapDetails(
+            openSkiMapId = id,
+            skimapId = skimapId,
+            status = status,
+            officialWebsite = website,
+            green = green,
+            blue = blue,
+            red = red,
+            black = combinedBlack,
+            totalRunKm = totalKm,
+            totalLifts = totalLifts
+        )
+    }
+
+    private fun fetchWikipediaSummary(resort: Resort): Pair<String?, String?> {
+        val candidates = listOf(
+            resort.name.substringBefore(",").trim(),
+            "${resort.name.substringBefore(",").trim()} ski resort"
+        )
+        for (title in candidates) {
+            val slug = URLEncoder.encode(title.replace(' ', '_'), "UTF-8")
+            val body = httpGet("https://en.wikipedia.org/api/rest_v1/page/summary/$slug") ?: continue
+            val json = runCatching { JSONObject(body) }.getOrNull() ?: continue
+            if (json.optString("type") == "disambiguation") continue
+            val extract = json.optString("extract").takeIf { it.isNotBlank() }
+            val img = json.optJSONObject("thumbnail")?.optString("source")?.takeIf { it.isNotBlank() }
+            if (extract != null) return extract to img
+        }
+        return null to null
+    }
+
+    private fun fetchCommonsTrailMapImage(resort: Resort): String? {
+        val cleanName = resort.name.substringBefore(",").substringBefore("–").trim()
+        val query = URLEncoder.encode("$cleanName piste map OR ski map OR trail map", "UTF-8")
+        val url = "https://commons.wikimedia.org/w/api.php?action=query&generator=search" +
+            "&gsrnamespace=6&gsrsearch=$query&gsrlimit=6&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=1280&format=json"
+        val body = httpGet(url) ?: return null
+        val pages = JSONObject(body).optJSONObject("query")?.optJSONObject("pages") ?: return null
+        val keys = pages.keys()
+        while (keys.hasNext()) {
+            val page = pages.optJSONObject(keys.next()) ?: continue
+            val title = page.optString("title").lowercase(Locale.US)
+            val isLikelyMap = title.contains("map") || title.contains("piste") || title.contains("plan")
+            if (!isLikelyMap) continue
+            val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+            val mime = info.optString("mime")
+            if (!mime.startsWith("image/") || mime.contains("svg")) continue
+            val width = info.optInt("width", 0)
+            if (width < 400) continue
+            return info.optString("thumburl").takeIf { it.isNotBlank() }
+                ?: info.optString("url").takeIf { it.isNotBlank() }
+        }
+        return null
+    }
+
+    private fun extractCentroid(geom: JSONObject?): Pair<Double, Double>? {
+        geom ?: return null
+        val type = geom.optString("type")
+        val coords = geom.optJSONArray("coordinates") ?: return null
+        return when (type) {
+            "Point" -> {
+                if (coords.length() >= 2) coords.optDouble(1) to coords.optDouble(0) else null
+            }
+            "Polygon" -> {
+                val ring = coords.optJSONArray(0) ?: return null
+                averageRing(ring)
+            }
+            "MultiPolygon" -> {
+                val firstPoly = coords.optJSONArray(0)?.optJSONArray(0) ?: return null
+                averageRing(firstPoly)
+            }
+            else -> null
+        }
+    }
+
+    private fun averageRing(ring: JSONArray): Pair<Double, Double>? {
+        if (ring.length() == 0) return null
+        var sumLat = 0.0
+        var sumLon = 0.0
+        var count = 0
+        for (i in 0 until ring.length()) {
+            val pt = ring.optJSONArray(i) ?: continue
+            if (pt.length() >= 2) {
+                sumLon += pt.optDouble(0)
+                sumLat += pt.optDouble(1)
+                count++
+            }
+        }
+        return if (count > 0) (sumLat / count) to (sumLon / count) else null
+    }
+
+    private fun extractElevationBand(props: JSONObject): Pair<Int, Int> {
+        val downhill = props.optJSONObject("statistics")
+            ?.optJSONObject("runs")
+            ?.optJSONObject("byActivity")
+            ?.optJSONObject("downhill")
+        val min = downhill?.optDouble("minElevation", Double.NaN)
+        val max = downhill?.optDouble("maxElevation", Double.NaN)
+        val base = if (min != null && !min.isNaN() && min > 0) min.toInt() else 0
+        val summit = if (max != null && !max.isNaN() && max > 0) max.toInt() else 0
+        return base to summit
+    }
+
+    private fun wmoLabel(code: Int): String = when (code) {
+        0 -> "Clear"
+        1, 2 -> "Partly cloudy"
+        3 -> "Overcast"
+        45, 48 -> "Fog / Rime"
+        51, 53, 55 -> "Drizzle"
+        61, 63, 65 -> "Rain"
+        71, 73, 75, 77 -> "Snowing"
+        80, 81, 82 -> "Showers"
+        85, 86 -> "Snow showers"
+        95, 96, 99 -> "Thunderstorm"
+        else -> "Variable"
+    }
+
+    private fun slugify(name: String): String =
+        name.lowercase(Locale.US)
+            .substringBefore(",")
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+
+    private fun httpGet(
+        urlStr: String,
+        userAgent: String = "SnowlineAndroid/1.0"
+    ): String? = runCatching {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 6_000
+            readTimeout = 8_000
+            setRequestProperty("User-Agent", userAgent)
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } else {
+                null
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+}

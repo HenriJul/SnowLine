@@ -1,0 +1,112 @@
+{
+  "resortId": "val_thorens",
+  "resortName": "Val Thorens",
+  "version": 1,
+  "pistes": [
+    {
+      "id": "christine",
+      "name": "Christine",
+      "difficulty": "INTERMEDIATE",
+      "geometry": [
+        [45.3115, 6.5970],
+        [45.3088, 6.5920],
+        [45.3055, 6.5865],
+        [45.3018, 6.5830],
+        [45.2980, 6.5800]
+      ]
+    },
+    {
+      "id": "col",
+      "name": "Col",
+      "difficulty": "EASY",
+      "geometry": [
+        [45.3115, 6.5970],
+        [45.3075, 6.5955],
+        [45.3030, 6.5930],
+        [45.3002, 6.5868],
+        [45.2980, 6.5800]
+      ]
+    },
+    {
+      "id": "combe_caron",
+      "name": "Combe de Caron",
+      "difficulty": "ADVANCED",
+      "geometry": [
+        [45.2800, 6.5920],
+        [45.2845, 6.5880],
+        [45.2895, 6.5840],
+        [45.2940, 6.5815],
+        [45.2980, 6.5800]
+      ]
+    },
+    {
+      "id": "pleiade",
+      "name": "Pléiade",
+      "difficulty": "INTERMEDIATE",
+      "geometry": [
+        [45.3065, 6.5900],
+        [45.3038, 6.5872],
+        [45.3005, 6.5845],
+        [45.2980, 6.5800]
+      ]
+    },
+    {
+      "id": "fond",
+      "name": "Fond",
+      "difficulty": "NOVICE",
+      "geometry": [
+        [45.3005, 6.5832],
+        [45.2992, 6.5816],
+        [45.2980, 6.5800]
+      ]
+    },
+    {
+      "id": "glacier_freeride",
+      "name": "Glacier de Péclet Couloir",
+      "difficulty": "FREERIDE",
+      "geometry": [
+        [45.3132, 6.6010],
+        [45.3095, 6.5992],
+        [45.3045, 6.5960],
+        [45.2995, 6.5885]
+      ]
+    }
+  ],
+  "lifts": [
+    {
+      "id": "funitel_peclet",
+      "name": "Funitel de Péclet",
+      "liftType": "FUNITEL",
+      "baseElevationM": 2300,
+      "topElevationM": 2850,
+      "geometry": [
+        [45.2980, 6.5800],
+        [45.3048, 6.5885],
+        [45.3115, 6.5970]
+      ]
+    },
+    {
+      "id": "cime_caron",
+      "name": "Cime de Caron",
+      "liftType": "CABLE_CAR",
+      "baseElevationM": 2320,
+      "topElevationM": 3195,
+      "geometry": [
+        [45.2950, 6.5810],
+        [45.2870, 6.5865],
+        [45.2800, 6.5920]
+      ]
+    },
+    {
+      "id": "moraine",
+      "name": "Moraine",
+      "liftType": "GONDOLA",
+      "baseElevationM": 2300,
+      "topElevationM": 2740,
+      "geometry": [
+        [45.2990, 6.5810],
+        [45.3065, 6.5900]
+      ]
+    }
+  ]
+}

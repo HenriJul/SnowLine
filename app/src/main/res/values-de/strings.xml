@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Snowline</string>
+    <string name="notification_channel_tracking">Aktive Aufzeichnung</string>
+    <string name="notification_channel_tracking_desc">Zeigt Geschwindigkeit, Höhenmeter und Abfahrten während der Aufzeichnung.</string>
+    <string name="notification_channel_alerts">Pistenwarnungen</string>
+    <string name="notification_channel_alerts_desc">Kälte-Akkuwarnungen, Fahrterkennung und optionale Sturzwarnungen.</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_track">Track</string>
+    <string name="nav_map">Karte</string>
+    <string name="nav_logbook">Log</string>
+    <string name="nav_resorts">Gebiete</string>
+    <string name="nav_settings">Optionen</string>
+
+    <!-- Common Actions -->
+    <string name="action_back">Zurück</string>
+    <string name="action_cancel">Abbrechen</string>
+    <string name="action_save">Speichern</string>
+    <string name="action_delete">Löschen</string>
+    <string name="action_fix">BEHEBEN</string>
+    <string name="action_ok">OK</string>
+    <string name="action_settings">Einstellungen</string>
+    <string name="action_dismiss">Schließen</string>
+    <string name="action_clear_search">Suche leeren</string>
+    <string name="action_more_options">Weitere Optionen</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Einstellungen</string>
+    <string name="settings_section_language_appearance">SPRACHE &amp; DARSTELLUNG</string>
+    <string name="settings_language_title">Sprache</string>
+    <string name="settings_language_subtitle">Systemsprache verwenden oder English / Deutsch wählen</string>
+    <string name="settings_language_system">System</string>
+    <string name="settings_appearance_title">Design</string>
+    <string name="settings_appearance_subtitle">System, Hell (Tag) oder Dunkel (Gletscher)</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Hell</string>
+    <string name="theme_dark">Dunkel</string>
+    <string name="settings_dynamic_color_title">Material You Farben</string>
+    <string name="settings_dynamic_color_subtitle">Akzentfarben an das Hintergrundbild anpassen (Android 12+)</string>
+    <string name="settings_section_units_tracking">EINHEITEN &amp; AUFZEICHNUNG</string>
+    <string name="settings_imperial_title">Imperiale Einheiten (mph, ft, mi)</string>
+    <string name="settings_imperial_subtitle">US-Einheiten statt metrischer Anzeige nutzen</string>
+    <string name="settings_battery_title">Akku im Hintergrund</string>
+    <string name="settings_battery_unrestricted">Nicht eingeschränkt — zuverlässiges GPS den ganzen Tag</string>
+    <string name="settings_battery_optimized">Optimiert — tippen zum Deaktivieren für zuverlässiges GPS</string>
+    <string name="settings_drive_protection_title">Heimfahrt-Schutz</string>
+    <string name="settings_drive_protection_subtitle">Pausiert nur bei flacher Autobahngeschwindigkeit außerhalb des Skigebiets</string>
+    <string name="settings_cold_eco_title">Kälte-Eco-Modus</string>
+    <string name="settings_cold_eco_subtitle">Reduziert die GNSS-Rate, wenn der Akku 0°C erreicht</string>
+    <string name="settings_volume_shortcut_title">Leiser-Taste zum Pausieren</string>
+    <string name="settings_volume_shortcut_subtitle">Leiser lang drücken zum Pausieren/Fortsetzen mit Handschuhen</string>
+    <string name="settings_fall_alert_title">Sturz-Check-in-Alarm</string>
+    <string name="settings_fall_alert_subtitle">Optional: Alarm bei &gt;5G-Aufprall + 30s Stillstand</string>
+    <string name="settings_diagnostics_title">Sensordiagnose &amp; Kalibrierung</string>
+    <string name="settings_diagnostics_subtitle">GNSS-Satelliten, Barometer p₀, IMU G-Kraft, Akkutemperatur</string>
+    <string name="settings_section_backup">DATEN &amp; BACKUP</string>
+    <string name="settings_backup_title">Vollständiges Backup (.zip)</string>
+    <string name="settings_backup_desc">Exportiert alle %1$d Skitage, Notizen, Ausrüstung und %2$d gespeicherte Skigebiete als ZIP mit GPX 1.1 Tracks.</string>
+    <string name="settings_backup_building">Backup wird erstellt…</string>
+    <string name="settings_backup_export">Backup exportieren (.zip)</string>
+    <string name="settings_section_about">ÜBER</string>
+    <string name="settings_about_tagline">Offline-fähiger Ski- &amp; Snowboard-Tracker</string>
+
+    <!-- Stats Screen -->
+    <string name="stats_title">Statistik</string>
+    <string name="stats_all_time_totals">GESAMTWERTE</string>
+    <string name="stats_season_header">SAISON %1$s</string>
+    <string name="stats_all_time">Gesamt</string>
+    <string name="metric_total_vertical">Höhenmeter gesamt</string>
+    <string name="metric_ski_days">Skitage</string>
+    <string name="metric_total_runs_sub">%1$d Abfahrten</string>
+    <string name="metric_distance_3d">3D-Distanz</string>
+    <string name="metric_max_speed_pb">Höchsttempo PB</string>
+    <string name="metric_biggest_day">Bester Tag</string>
+    <string name="metric_highest_peak">Höchster Punkt</string>
+    <string name="stats_passport_title">Skigebiets-Pass &amp; Entdecker</string>
+    <string name="stats_passport_summary">%1$d besucht · %2$d gespeichert · %3$d offline · Wetter, Preise &amp; Karten</string>
+
+    <!-- Activity State Chip -->
+    <string name="state_paused">PAUSIERT</string>
+    <string name="state_skiing">ABFAHRT</string>
+    <string name="state_skiing_run">ABFAHRT · #%1$d</string>
+    <string name="state_on_lift">IM LIFT</string>
+    <string name="state_transit">TRANSIT</string>
+    <string name="state_ready">BEREIT / PAUSE</string>
+    <string name="state_standby">STANDBY</string>
+
+    <!-- Track Screen -->
+    <string name="track_auto_detecting">Skigebiet wird erkannt…</string>
+    <string name="track_menu_diagnostics">Sensordiagnose &amp; Kalibrierung</string>
+    <string name="track_menu_resorts">Skigebiete &amp; Karten entdecken</string>
+    <string name="track_battery_warning_title">Akkuoptimierung ist AKTIV</string>
+    <string name="track_battery_warning_body">Android kann GPS in der Tasche pausieren. Für den ganzen Tag auf „Nicht eingeschränkt“ stellen.</string>
+    <string name="track_battery_fix">Beheben</string>
+    <string name="track_fall_title">Starker Aufprall erkannt</string>
+    <string name="track_fall_body">Alles in Ordnung? Tippen zum Schließen.</string>
+    <string name="track_fall_ok">Alles OK</string>
+    <string name="track_orphan_title">Unbeendeter Skitag gefunden</string>
+    <string name="track_orphan_resume">Fortsetzen</string>
+    <string name="track_orphan_finalize">Beenden &amp; Speichern</string>
+    <string name="track_drive_title">Fahrt erkannt — Aufzeichnung pausiert</string>
+    <string name="track_drive_body">Autobahntempo außerhalb des Skigebiets erkannt — zum Schutz deiner Statistik automatisch pausiert.</string>
+    <string name="track_drive_resume">Weiter Ski fahren</string>
+    <string name="track_drive_trim">Stoppen &amp; kürzen</string>
+    <string name="track_gps_ready">GPS bereit</string>
+    <string name="track_sat_count">%1$d Sat.</string>
+    <string name="track_hero_vertical_label">HÖHENMETER · TIPPEN ZUM WECHSELN</string>
+    <string name="track_hero_vertical_sub">Abfahrten: %1$d · Lifte: %2$d · Aktuell %3$s %4$s</string>
+    <string name="track_hero_speed_label">MAX. TEMPO · TIPPEN ZUM WECHSELN</string>
+    <string name="track_hero_speed_sub">Ø Abfahrt %1$s %2$s</string>
+    <string name="track_hero_alt_label">HÖHE Ü. NHN · TIPPEN ZUM WECHSELN</string>
+    <string name="track_hero_alt_sub">Hangneigung %1$s° · Max. %2$s</string>
+    <string name="track_hero_dist_label">3D-DISTANZ · TIPPEN ZUM WECHSELN</string>
+    <string name="track_hero_dist_sub">Skizeit %1$s · Liftzeit %2$s</string>
+    <string name="metric_max_speed">Max. Tempo</string>
+    <string name="metric_avg_speed_sub">Ø %1$s %2$s</string>
+    <string name="metric_runs_lifts">Abfahrten / Lifte</string>
+    <string name="metric_jumps_sub">%1$d Sprünge</string>
+    <string name="metric_auto_detected">Auto-erkannt</string>
+    <string name="metric_altitude_msl">Höhe ü. NHN</string>
+    <string name="metric_baro_fused">Baro-fusioniert</string>
+    <string name="metric_gnss_kalman">GNSS Kalman</string>
+    <string name="metric_ski_time">Skizeit</string>
+    <string name="metric_max_slope">Max. Gefälle</string>
+    <string name="metric_peak_turn_sub">Max. %1$sG Kurve</string>
+    <string name="track_elevation_profile">HÖHENPROFIL</string>
+    <string name="track_batt_temp">%1$s°C Akku</string>
+    <string name="track_btn_start">AUFZEICHNUNG STARTEN</string>
+    <string name="track_btn_photo">FOTO</string>
+    <string name="track_btn_pause">PAUSE</string>
+    <string name="track_btn_resume">WEITER</string>
+    <string name="track_btn_end">ENDE</string>
+
+    <!-- Logbook & Import -->
+    <string name="logbook_title">Log</string>
+    <string name="logbook_import">Import</string>
+    <string name="logbook_importing">Datei wird importiert, Duplikate geprüft &amp; Abfahrten erkannt…</string>
+    <string name="logbook_search_hint">Suche Skigebiet, Datum, Schnee, Ski, Notiz…</string>
+    <string name="logbook_all_filter">Alle (%1$d)</string>
+    <string name="logbook_empty_title">Noch keine Skitage gespeichert</string>
+    <string name="logbook_empty_body">Starte unter Track eine Aufzeichnung oder importiere GPX, KML, KMZ, SKIZ, CSV oder ein Snowline-ZIP-Backup.</string>
+    <string name="logbook_empty_btn">Log / Backup importieren</string>
+    <string name="logbook_no_match_title">Keine passenden Skitage</string>
+    <string name="logbook_no_match_body">Versuche einen anderen Suchbegriff oder Saisonfilter.</string>
+    <string name="logbook_season_header">SAISON %1$s</string>
+    <string name="logbook_stat_vert">HM</string>
+    <string name="logbook_stat_runs">ABF.</string>
+    <string name="logbook_stat_max_spd">MAX.</string>
+    <string name="logbook_stat_dist">DIST.</string>
+    <string name="import_all_duplicates">Alle %1$d Skitage waren bereits im Logbuch vorhanden.</string>
+    <string name="import_bookmarks_restored"> · %1$d Favorit(en) wiederhergestellt</string>
+    <string name="import_summary">%1$d Skitag(e) aus %2$d Skigebiet(en) importiert</string>
+    <string name="import_duplicates_skipped"> · %1$d Duplikat(e) übersprungen</string>
+    <string name="import_error_default">Die ausgewählte Datei konnte nicht importiert werden.</string>
+
+    <!-- Session Detail -->
+    <string name="detail_loading">Lädt…</string>
+    <string name="detail_delete_title">Skitag löschen?</string>
+    <string name="detail_delete_body">Dadurch werden %1$s und alle gespeicherten Abfahrten dauerhaft aus dem Logbuch gelöscht.</string>
+    <string name="detail_edit_title">Skitag bearbeiten</string>
+    <string name="detail_edit_resort">Skigebiet</string>
+    <string name="detail_edit_snow">Schneeverhältnisse</string>
+    <string name="detail_edit_gear">Ski / Ausrüstung</string>
+    <string name="detail_edit_gear_hint">z. B. Salomon QST 98</string>
+    <string name="detail_edit_notes">Notizen</string>
+    <string name="detail_trim_title">Track-Ende kürzen</string>
+    <string name="detail_trim_body">Entferne versehentlich aufgezeichnete Heimfahrten am Ende des Tages. Statistik und Abfahrten werden neu berechnet.</string>
+    <string name="detail_trim_snap">Auf letzte Abfahrt kürzen (%1$s)</string>
+    <string name="detail_trim_summary">Behalten bis %1$s  ·  %2$s  ·  %3$d Pkt.</string>
+    <string name="detail_trim_confirm">Kürzen &amp; berechnen</string>
+    <string name="detail_elev_speed_title">HÖHE &amp; TEMPO</string>
+    <string name="detail_legend_elev">Höhe</string>
+    <string name="detail_legend_speed">Tempo</string>
+    <string name="detail_chart_hint">Tippen oder ziehen für Zeit, Höhe, Tempo &amp; Gefälle</string>
+    <string name="detail_chart_empty">Noch nicht genügend Trackpunkte für diesen Skitag gespeichert.</string>
+    <string name="detail_showing_segment">Zeige %1$s · Ganzer Tag</string>
+    <string name="detail_official_map_title">OFFIZIELLER PISTENPLAN</string>
+    <string name="detail_info_snow_prices">Infos, Schnee &amp; Preise →</string>
+    <string name="detail_zoom">Zoom</string>
+    <string name="detail_official_trail_map">Pistenplan öffnen</string>
+    <string name="detail_resort_details">Skigebiet-Details</string>
+    <string name="detail_view_track_map">Track auf Karte ansehen</string>
+    <string name="detail_zoom_focused_map">Abfahrt auf Karte zoomen</string>
+    <string name="detail_share_card">Karte teilen</string>
+    <string name="detail_tagged_photos">%1$d Foto(s) mit diesem Skitag verknüpft</string>
+    <string name="detail_runs_header">ABFAHRTEN &amp; LIFTE (%1$d) · Tippen für Details &amp; Zoom</string>
+    <string name="detail_runs_empty">Keine abgeschlossenen Abfahrten oder Lifte erkannt.</string>
+    <string name="detail_run_label">Abfahrt #%1$d</string>
+    <string name="detail_lift_label">Lift #%1$d</string>
+    <string name="detail_zoom_on_map">Auf Karte zoomen</string>
+    <string name="metric_vertical_drop">Höhenmeter</string>
+    <string name="metric_max_slope_sub">Max. Gefälle %1$s°</string>
+    <string name="share_card_chooser">Skitag-Karte teilen</string>
+    <string name="export_backup_chooser">Snowline-Backup exportieren</string>
+    <string name="export_chooser">%1$s exportieren</string>
+
+    <!-- Map Screen -->
+    <string name="map_layer_topo">Topo + Pisten</string>
+    <string name="map_layer_satellite">Satellit</string>
+    <string name="map_layer_vector">Vektor</string>
+    <string name="map_layer_offline">Offline</string>
+    <string name="map_color_speed">Tempo</string>
+    <string name="map_color_altitude">Höhe</string>
+    <string name="map_color_slope">Gefälle °</string>
+    <string name="map_picker_title">Skitag auswählen</string>
+    <string name="map_live_track">Live-Skitrack</string>
+    <string name="map_recording_now">Aufzeichnung läuft · %1$d Pkt.</string>
+    <string name="map_offline_saved">Offline gespeichert</string>
+    <string name="map_offline_saving">Speichert %1$d%%</string>
+    <string name="map_offline_cache">Offline speichern</string>
+    <string name="map_lift_legend">Lift</string>
+    <string name="map_fit_track">Track einpassen</string>
+    <string name="map_switch_day">Skitag wechseln</string>
+    <string name="map_focused_sub">%1$d Pkt. markiert · Zurück für den ganzen Tag</string>
+    <string name="map_live_sub">Live · %1$d Pkt. · OpenSnowMap Pisten</string>
+    <string name="map_saved_sub">%1$s · %2$d Pkt. · %3$d Abf.</string>
+    <string name="map_offline_fallback">Offline-Vektoransicht</string>
+    <string name="map_default_sub">OpenSnowMap Pisten · Track starten oder importieren</string>
+    <string name="map_badge_offline">OFFLINE</string>
+    <string name="map_badge_live">LIVE</string>
+    <string name="map_badge_online">ONLINE</string>
+
+    <!-- Resort Explorer & Detail -->
+    <string name="resorts_title">Skigebiets-Pass &amp; Entdecker</string>
+    <string name="resorts_summary">%1$d gespeichert · %2$d besucht · %3$d offline</string>
+    <string name="resorts_search_hint">Weltweit nach Skigebieten suchen…</string>
+    <string name="resorts_tab_saved">Favoriten (%1$d)</string>
+    <string name="resorts_tab_nearby">In der Nähe</string>
+    <string name="resorts_tab_passport">Pass (%1$d)</string>
+    <string name="resorts_tab_offline">Offline (%1$d)</string>
+    <string name="resorts_tab_online">Online</string>
+    <string name="resorts_empty_online_hint">Namen eingeben für weltweite OpenSkiMap-Suche</string>
+    <string name="resorts_searching_online">Suche auf OpenSkiMap…</string>
+    <string name="resorts_empty_nearby">Standort nicht verfügbar — unter Track Standort erlauben</string>
+    <string name="resorts_empty_saved">Noch keine Favoriten gespeichert</string>
+    <string name="resorts_empty_passport">Keine besuchten Skigebiete gefunden</string>
+    <string name="resorts_empty_local">Keine lokalen Skigebiete für „%1$s“</string>
+    <string name="resorts_search_online_btn">„%1$s“ auf OpenSkiMap suchen</string>
+    <string name="resorts_slopes_km">%1$d km Pisten</string>
+    <string name="resorts_passport_line">Dein Pass: %1$d Tag(e) · %2$d Abf. · %3$s HM</string>
+    <string name="resorts_wind_hold">Wind-Risiko</string>
+    <string name="resorts_wind_ok">Wind OK</string>
+    <string name="resort_view_pistes_map">Pisten auf Karte ansehen</string>
+    <string name="resort_offline_title">Offline-Kartenkacheln</string>
+    <string name="resort_offline_cached">Gespeichert (%1$.1f MB) · Topo + OpenSnowMap z11–15</string>
+    <string name="resort_offline_downloading">Lädt %1$d%% (%2$.1f MB)…</string>
+    <string name="resort_offline_hint">Topo + Pisten für schwachen Empfang speichern</string>
+    <string name="resort_offline_download_btn">Offline-Karte laden</string>
+    <string name="resort_offline_delete">Offline-Kacheln löschen</string>
+    <string name="resort_passport_here">DEIN PASS HIER</string>
+    <string name="resort_weather_header">ALPENWETTER</string>
+    <string name="resort_summit_base">Berg / Tal</string>
+    <string name="resort_base_sub">Tal %1$d m</string>
+    <string name="resort_bookmark_add">Als Favorit speichern</string>
+    <string name="resort_bookmark_remove">Favorit entfernen</string>
+
+    <!-- Sensor Diagnostics -->
+    <string name="diag_title">Sensordiagnose</string>
+    <string name="diag_card_gnss">GNSS &amp; Geoid-Korrektur</string>
+    <string name="diag_card_baro">Barometer &amp; Höhenfusion</string>
+    <string name="diag_card_imu">Taschen-invariante IMU</string>
+    <string name="diag_card_mag">Magnetometer &amp; Temperatur</string>
+
+    <!-- Service Notifications -->
+    <string name="notif_state_drive_paused">PAUSIERT · FAHRT ERKANNT</string>
+    <string name="notif_state_tracking">AKTIV</string>
+    <string name="notif_starting">Snowline · Startet…</string>
+    <string name="notif_text">%1$s  •  HM %2$s  •  %3$d Abf.</string>
+    <string name="notif_action_pause">Pause</string>
+    <string name="notif_action_resume">Weiter</string>
+    <string name="notif_action_end_day">Beenden</string>
+    <string name="notif_drive_title">Fahrt erkannt — Aufzeichnung pausiert</string>
+    <string name="notif_drive_short">Autobahntempo außerhalb des Skigebiets erkannt. Weiter Ski fahren oder Fahrt kürzen.</string>
+    <string name="notif_drive_big">Anhaltendes flaches Autobahntempo außerhalb des Skigebiets erkannt. Aufzeichnung zum Schutz deiner Statistik automatisch pausiert.</string>
+    <string name="notif_drive_resume">Weiter Ski fahren</string>
+    <string name="notif_drive_trim">Stoppen &amp; kürzen</string>
+</resources>
