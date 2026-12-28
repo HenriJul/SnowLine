@@ -29,3 +29,18 @@ Offline-first Android ski & snowboard telemetry tracker built with Kotlin, Jetpa
 ```
 
 The release APK is written to `app/build/outputs/apk/release/app-release.apk`.
+
+## Release Signing & Automated Releases
+
+- **Local signing**: create an untracked `keystore.properties` in the repo root (gitignored) with:
+  ```properties
+  storeFile=snowline-release.jks
+  storePassword=<your-store-password>
+  keyAlias=snowline
+  keyPassword=<your-key-password>
+  ```
+- **Automated CI releases**: every push to `main` runs `.github/workflows/release.yml` (unit tests, lint, signed release build, `apksigner` verification, and SHA-256 checksum) and publishes a GitHub Release tagged `v1.0.<commit-count>-<short-sha>` using repository secrets:
+  - `SIGNING_KEYSTORE_BASE64`
+  - `SIGNING_KEY_ALIAS`
+  - `SIGNING_STORE_PASSWORD`
+  - `SIGNING_KEY_PASSWORD`
