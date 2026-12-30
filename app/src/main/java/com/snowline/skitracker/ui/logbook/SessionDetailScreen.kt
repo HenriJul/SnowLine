@@ -121,7 +121,8 @@ import com.snowline.skitracker.data.SessionRepository
 import com.snowline.skitracker.data.UnitSystem
 import com.snowline.skitracker.service.TrackingStateBus
 import com.snowline.skitracker.ui.components.DifficultyBadge
-import com.snowline.skitracker.ui.components.MetricCard
+import com.snowline.skitracker.ui.components.StatTile
+import com.snowline.skitracker.ui.components.TelemetryBentoCard
 import com.snowline.skitracker.ui.theme.AlpineOrange
 import com.snowline.skitracker.ui.theme.LiftAmber
 import com.snowline.skitracker.util.Formatters
@@ -168,6 +169,7 @@ fun SessionDetailScreen(
     var allResorts by remember { mutableStateOf<List<Resort>>(emptyList()) }
     var zoomMapUrl by remember { mutableStateOf<String?>(null) }
     var scrubIdx by remember { mutableIntStateOf(-1) }
+    var showSpeedOverlay by remember(sessionId) { mutableStateOf(false) }
     var focusedSegment by remember { mutableStateOf<TrackSegment?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
@@ -688,83 +690,83 @@ fun SessionDetailScreen(
                 }
             }
 
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MetricCard(
-                    label = stringResource(R.string.metric_vertical_drop),
-                    value = Formatters.formatVertical(current.totalVerticalDropM, unitSystem),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    accent = primaryColor,
-                    icon = Icons.Rounded.Height
-                )
-                MetricCard(
-                    label = stringResource(R.string.metric_max_speed),
-                    value = "${Formatters.formatSpeed(current.maxSpeedMps, unitSystem)} ${Formatters.speedUnit(unitSystem)}",
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    accent = AlpineOrange,
-                    icon = Icons.Rounded.Speed
-                )
-            }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (skiDistanceM > 0f) {
-                    val subtitle = when {
-                        liftDistanceM > 0f && current.totalDistance3dM > 0f -> stringResource(
-                            R.string.detail_dist_lift_total_sub,
-                            Formatters.formatDistance(liftDistanceM, unitSystem),
-                            Formatters.formatDistance(current.totalDistance3dM, unitSystem)
-                        )
-                        current.totalDistance3dM > skiDistanceM + 10f -> stringResource(
-                            R.string.detail_dist_total_sub,
-                            Formatters.formatDistance(current.totalDistance3dM, unitSystem)
-                        )
-                        else -> null
-                    }
-                    MetricCard(
-                        label = stringResource(R.string.metric_ski_distance),
-                        value = Formatters.formatDistance(skiDistanceM, unitSystem),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        subtitle = subtitle,
-                        icon = Icons.Rounded.Route
+            val vertUnit = Formatters.altitudeUnit(unitSystem)
+            val distTile = if (skiDistanceM > 0f) {
+                val subtitle = when {
+                    liftDistanceM > 0f && current.totalDistance3dM > 0f -> stringResource(
+                        R.string.detail_dist_lift_total_sub,
+                        Formatters.formatDistance(liftDistanceM, unitSystem),
+                        Formatters.formatDistance(current.totalDistance3dM, unitSystem)
                     )
-                } else {
-                    MetricCard(
-                        label = stringResource(R.string.metric_distance_3d),
-                        value = Formatters.formatDistance(current.totalDistance3dM, unitSystem),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        subtitle = null,
-                        icon = Icons.Rounded.Route
+                    current.totalDistance3dM > skiDistanceM + 10f -> stringResource(
+                        R.string.detail_dist_total_sub,
+                        Formatters.formatDistance(current.totalDistance3dM, unitSystem)
                     )
+                    else -> null
                 }
-                MetricCard(
-                    label = stringResource(R.string.metric_runs_lifts),
-                    value = "${current.runCount} / ${current.liftCount}",
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    subtitle = stringResource(
-                        R.string.metric_max_slope_sub,
-                        String.format(Locale.US, "%.0f", current.maxSlopeDeg)
-                    ),
-                    icon = Icons.Rounded.DownhillSkiing
+                val dv = if (unitSystem == UnitSystem.METRIC) {
+                    if (skiDistanceM >= 1000f) String.format(Locale.US, "%.2f", skiDistanceM / 1000f)
+                    else String.format(Locale.US, "%.0f", skiDistanceM)
+                } else {
+                    String.format(Locale.US, "%.2f", skiDistanceM * 0.000621371f)
+                }
+                val du = if (unitSystem == UnitSystem.METRIC) {
+                    if (skiDistanceM >= 1000f) "km" else "m"
+                } else "mi"
+                StatTile(
+                    label = stringResource(R.string.metric_ski_distance),
+                    value = dv,
+                    unit = du,
+                    subtitle = subtitle
+                )
+            } else {
+                val td = current.totalDistance3dM
+                val dv = if (unitSystem == UnitSystem.METRIC) {
+                    if (td >= 1000f) String.format(Locale.US, "%.2f", td / 1000f)
+                    else String.format(Locale.US, "%.0f", td)
+                } else {
+                    String.format(Locale.US, "%.2f", td * 0.000621371f)
+                }
+                val du = if (unitSystem == UnitSystem.METRIC) {
+                    if (td >= 1000f) "km" else "m"
+                } else "mi"
+                StatTile(
+                    label = stringResource(R.string.metric_distance_3d),
+                    value = dv,
+                    unit = du
                 )
             }
+
+            TelemetryBentoCard(
+                firstRowLarge = true,
+                rows = listOf(
+                    listOf(
+                        StatTile(
+                            label = stringResource(R.string.metric_vertical_drop),
+                            value = String.format(Locale.US, "%,.0f", Formatters.altitudeValue(current.totalVerticalDropM, unitSystem)),
+                            unit = vertUnit,
+                            accent = primaryColor
+                        ),
+                        StatTile(
+                            label = stringResource(R.string.metric_max_speed),
+                            value = Formatters.formatSpeed(current.maxSpeedMps, unitSystem),
+                            unit = Formatters.speedUnit(unitSystem),
+                            accent = AlpineOrange
+                        )
+                    ),
+                    listOf(
+                        distTile,
+                        StatTile(
+                            label = stringResource(R.string.metric_runs_lifts),
+                            value = "${current.runCount} / ${current.liftCount}",
+                            subtitle = stringResource(
+                                R.string.metric_max_slope_sub,
+                                String.format(Locale.US, "%.0f", current.maxSlopeDeg)
+                            )
+                        )
+                    )
+                )
+            )
 
             // Time Breakdown on Mountain (Skiing / Lifts / Breaks)
             val fallbackSkiSec = remember(segments) {
@@ -787,16 +789,14 @@ fun SessionDetailScreen(
             // Slope Difficulty Breakdown
             DifficultyBreakdownCard(segments = segments)
 
-            // Synchronized interactive elevation & speed chart
+            // Synchronized interactive elevation chart (speed overlay toggleable)
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
@@ -805,18 +805,43 @@ fun SessionDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            stringResource(R.string.detail_elev_speed_title),
+                            stringResource(if (showSpeedOverlay) R.string.detail_elev_speed_title else R.string.detail_elev_title),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = mutedColor,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold
                             )
                         )
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             LegendItem(stringResource(R.string.detail_legend_elev), primaryColor)
-                            LegendItem(stringResource(R.string.detail_legend_speed), AlpineOrange)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        if (showSpeedOverlay) AlpineOrange.copy(alpha = 0.16f)
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                    )
+                                    .clickable { showSpeedOverlay = !showSpeedOverlay }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (showSpeedOverlay) AlpineOrange else mutedColor.copy(alpha = 0.6f))
+                                )
+                                Text(
+                                    text = stringResource(R.string.detail_legend_speed),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (showSpeedOverlay) AlpineOrange else mutedColor,
+                                        fontWeight = if (showSpeedOverlay) FontWeight.SemiBold else FontWeight.Medium
+                                    )
+                                )
+                            }
                         }
                     }
 
@@ -892,6 +917,7 @@ fun SessionDetailScreen(
                             points = cleanPoints,
                             unitSystem = unitSystem,
                             selectedIndex = activeIdx,
+                            showSpeed = showSpeedOverlay,
                             onScrubIndex = { scrubIdx = it }
                         )
                     }
@@ -1314,6 +1340,7 @@ private fun SynchronizedElevationSpeedChart(
     points: List<TrackPoint>,
     unitSystem: UnitSystem,
     selectedIndex: Int,
+    showSpeed: Boolean,
     onScrubIndex: (Int) -> Unit
 ) {
     val elevColor = MaterialTheme.colorScheme.primary
@@ -1424,11 +1451,13 @@ private fun SynchronizedElevationSpeedChart(
                     color = elevColor,
                     style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
-                drawPath(
-                    spdPath,
-                    color = AlpineOrange,
-                    style = Stroke(2.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
+                if (showSpeed) {
+                    drawPath(
+                        spdPath,
+                        color = AlpineOrange,
+                        style = Stroke(2.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
 
                 if (selectedIndex in points.indices) {
                     val p = points[selectedIndex]
@@ -1444,7 +1473,9 @@ private fun SynchronizedElevationSpeedChart(
                         strokeWidth = 1.5.dp.toPx()
                     )
                     drawCircle(color = elevColor, radius = 5.dp.toPx(), center = Offset(sx, syAlt))
-                    drawCircle(color = AlpineOrange, radius = 5.dp.toPx(), center = Offset(sx, sySpd))
+                    if (showSpeed) {
+                        drawCircle(color = AlpineOrange, radius = 5.dp.toPx(), center = Offset(sx, sySpd))
+                    }
                 }
             }
 
@@ -1466,26 +1497,28 @@ private fun SynchronizedElevationSpeedChart(
             }
         }
 
-        // Right Y-axis: Max speed label
-        Column(
-            modifier = Modifier
-                .height(156.dp)
-                .padding(start = 6.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.Start
-        ) {
-            Text(
-                "${Formatters.formatSpeed(maxSpd, unitSystem, 0)}",
-                style = MaterialTheme.typography.labelSmall.copy(color = AlpineOrange)
-            )
-            Text(
-                Formatters.speedUnit(unitSystem),
-                style = MaterialTheme.typography.labelSmall.copy(color = labelColor)
-            )
-            Text(
-                "0",
-                style = MaterialTheme.typography.labelSmall.copy(color = labelColor)
-            )
+        // Right Y-axis: Max speed label (only shown when speed overlay is enabled)
+        if (showSpeed) {
+            Column(
+                modifier = Modifier
+                    .height(156.dp)
+                    .padding(start = 6.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    "${Formatters.formatSpeed(maxSpd, unitSystem, 0)}",
+                    style = MaterialTheme.typography.labelSmall.copy(color = AlpineOrange)
+                )
+                Text(
+                    Formatters.speedUnit(unitSystem),
+                    style = MaterialTheme.typography.labelSmall.copy(color = labelColor)
+                )
+                Text(
+                    "0",
+                    style = MaterialTheme.typography.labelSmall.copy(color = labelColor)
+                )
+            }
         }
     }
 }

@@ -32,7 +32,7 @@
     <string name="settings_language_subtitle">Follow device language or choose English / Deutsch</string>
     <string name="settings_language_system">System</string>
     <string name="settings_appearance_title">Appearance</string>
-    <string name="settings_appearance_subtitle">Choose System, Daylight (Light), or Glacier Slate (Dark)</string>
+    <string name="settings_appearance_subtitle">Choose System, Light, or Dark</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
@@ -175,6 +175,7 @@
     <string name="detail_trim_snap">Snap to Last Ski Run (%1$s)</string>
     <string name="detail_trim_summary">Keep until %1$s  ·  %2$s  ·  %3$d pts</string>
     <string name="detail_trim_confirm">Trim &amp; Recompute</string>
+    <string name="detail_elev_title">ELEVATION</string>
     <string name="detail_elev_speed_title">ELEVATION &amp; SPEED</string>
     <string name="detail_legend_elev">Elevation</string>
     <string name="detail_legend_speed">Speed</string>

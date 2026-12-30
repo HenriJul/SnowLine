@@ -115,6 +115,7 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
@@ -388,7 +389,7 @@ fun MapScreen(
     }
 
     val mapBody: @Composable (Modifier) -> Unit = { boxModifier ->
-        Box(modifier = boxModifier) {
+        Box(modifier = boxModifier.background(MaterialTheme.colorScheme.background)) {
             if (mapLayerStyle == MapLayerStyle.OFFLINE) {
                 OfflineVectorTrackCanvas(
                     points = points,
@@ -1087,7 +1088,8 @@ private fun MapLibreOnlineMapView(
     val density = LocalDensity.current.density
     val lifecycleOwner = LocalLifecycleOwner.current
     val mapView = remember {
-        MapView(context).apply { onCreate(null) }
+        val options = MapLibreMapOptions.createFromAttributes(context).textureMode(true)
+        MapView(context, options).apply { onCreate(null) }
     }
     var lastAppliedStyle by remember { mutableStateOf<MapLayerStyle?>(null) }
     var lastFittedKey by remember { mutableStateOf<String>("") }
@@ -1389,7 +1391,7 @@ private fun ensureTrackLayers(style: Style) {
         style.addSource(GeoJsonSource(SRC_LIFTS))
         style.addLayer(
             LineLayer(LAYER_LIFTS, SRC_LIFTS).withProperties(
-                PropertyFactory.lineColor("#FFB020"),
+                PropertyFactory.lineColor("#D9A441"),
                 PropertyFactory.lineWidth(3.0f),
                 PropertyFactory.lineDasharray(arrayOf(2.0f, 1.5f)),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND)
@@ -1411,7 +1413,7 @@ private fun ensureTrackLayers(style: Style) {
         style.addSource(GeoJsonSource(SRC_OSM_SELECTED))
         style.addLayer(
             LineLayer(LAYER_OSM_SELECTED, SRC_OSM_SELECTED).withProperties(
-                PropertyFactory.lineColor("#00E5FF"),
+                PropertyFactory.lineColor("#34C77B"),
                 PropertyFactory.lineWidth(7.5f),
                 PropertyFactory.lineOpacity(0.92f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
@@ -1446,7 +1448,7 @@ private fun ensureTrackLayers(style: Style) {
         style.addLayer(
             CircleLayer(LAYER_INSPECT_PIN, SRC_INSPECT_PIN).withProperties(
                 PropertyFactory.circleRadius(9.0f),
-                PropertyFactory.circleColor("#00E5FF"),
+                PropertyFactory.circleColor("#E5484D"),
                 PropertyFactory.circleStrokeWidth(3.0f),
                 PropertyFactory.circleStrokeColor("#FFFFFF")
             )
@@ -1609,9 +1611,9 @@ private fun updateTrackSources(
     liftsSrc.setGeoJson(FeatureCollection.fromFeatures(liftFeatures))
 
     val startPt = Feature.fromGeometry(Point.fromLngLat(primaryPts.first().longitude, primaryPts.first().latitude))
-        .apply { addStringProperty("color", "#2ECC71") }
+        .apply { addStringProperty("color", "#34C77B") }
     val endPt = Feature.fromGeometry(Point.fromLngLat(primaryPts.last().longitude, primaryPts.last().latitude))
-        .apply { addStringProperty("color", "#FF7A2F") }
+        .apply { addStringProperty("color", "#E5484D") }
     markersSrc.setGeoJson(FeatureCollection.fromFeatures(listOf(startPt, endPt)))
 }
 

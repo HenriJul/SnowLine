@@ -32,7 +32,7 @@
     <string name="settings_language_subtitle">Systemsprache verwenden oder English / Deutsch wählen</string>
     <string name="settings_language_system">System</string>
     <string name="settings_appearance_title">Design</string>
-    <string name="settings_appearance_subtitle">System, Hell (Tag) oder Dunkel (Gletscher)</string>
+    <string name="settings_appearance_subtitle">System, Hell oder Dunkel wählen</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Hell</string>
     <string name="theme_dark">Dunkel</string>
@@ -175,6 +175,7 @@
     <string name="detail_trim_snap">Auf letzte Abfahrt kürzen (%1$s)</string>
     <string name="detail_trim_summary">Behalten bis %1$s  ·  %2$s  ·  %3$d Pkt.</string>
     <string name="detail_trim_confirm">Kürzen &amp; berechnen</string>
+    <string name="detail_elev_title">HÖHENPROFIL</string>
     <string name="detail_elev_speed_title">HÖHE &amp; TEMPO</string>
     <string name="detail_legend_elev">Höhe</string>
     <string name="detail_legend_speed">Tempo</string>

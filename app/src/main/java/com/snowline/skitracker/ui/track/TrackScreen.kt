@@ -98,7 +98,11 @@ import com.snowline.skitracker.data.UnitSystem
 import com.snowline.skitracker.service.LiveTrackingState
 import com.snowline.skitracker.ui.components.ActivityStateChip
 import com.snowline.skitracker.ui.components.ElevationSparkline
-import com.snowline.skitracker.ui.components.MetricCard
+import com.snowline.skitracker.ui.components.StatTile
+import com.snowline.skitracker.ui.components.TelemetryBentoCard
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.unit.sp
 import com.snowline.skitracker.ui.theme.AlpineOrange
 import com.snowline.skitracker.ui.theme.ColdWarningAmber
 import com.snowline.skitracker.ui.theme.SnowlineTheme
@@ -683,52 +687,74 @@ fun TrackScreen(
             )
         }
 
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.surfaceVariant,
-                            MaterialTheme.colorScheme.surface
+                .clickable { heroMode = (heroMode + 1) % 4 },
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = heroLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = mutedColor,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.6.sp
                         )
                     )
-                )
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(26.dp))
-                .clickable { heroMode = (heroMode + 1) % 4 }
-                .padding(vertical = 22.dp, horizontal = 20.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = heroLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = mutedColor,
-                        fontWeight = FontWeight.Bold
-                    )
-                )
-                Spacer(Modifier.height(2.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        repeat(4) { idx ->
+                            Box(
+                                modifier = Modifier
+                                    .size(width = if (idx == heroMode) 16.dp else 5.dp, height = 5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (idx == heroMode) {
+                                            if (heroMode == 1) AlpineOrange else primaryColor
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        }
+                                    )
+                            )
+                        }
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = heroValue,
                         style = MaterialTheme.typography.displayLarge.copy(
-                            color = if (heroMode == 1) AlpineOrange else primaryColor
+                            color = if (heroMode == 1) AlpineOrange else primaryColor,
+                            fontSize = 56.sp,
+                            lineHeight = 58.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-2.0).sp,
+                            fontFeatureSettings = "tnum"
                         )
                     )
                     Text(
                         text = heroUnit,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold
+                            color = mutedColor,
+                            fontWeight = FontWeight.Medium
                         ),
-                        modifier = Modifier.padding(bottom = 12.dp)
+                        modifier = Modifier.padding(bottom = 8.dp)
                     )
                 }
-                Spacer(Modifier.height(4.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), thickness = 0.5.dp)
                 Text(
                     text = heroSub,
                     style = MaterialTheme.typography.bodyMedium.copy(color = mutedColor),
@@ -738,109 +764,87 @@ fun TrackScreen(
             }
         }
 
-        // 2x3 Post-Run / Lift-Glance Metric Grid
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            MetricCard(
-                label = stringResource(R.string.metric_max_speed),
-                value = "${Formatters.formatSpeed(session?.maxSpeedMps ?: 0f, unitSystem, 1)} ${Formatters.speedUnit(unitSystem)}",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                subtitle = stringResource(
-                    R.string.metric_avg_speed_sub,
-                    Formatters.formatSpeed(session?.avgDownhillSpeedMps ?: 0f, unitSystem, 1),
-                    Formatters.speedUnit(unitSystem)
+        // Unified editorial 2×3 telemetry grid
+        val distValueStr = if (unitSystem == UnitSystem.METRIC) {
+            val d = session?.totalDistance3dM ?: 0f
+            if (d >= 1000f) String.format(Locale.US, "%.2f", d / 1000f)
+            else String.format(Locale.US, "%.0f", d)
+        } else {
+            String.format(Locale.US, "%.2f", (session?.totalDistance3dM ?: 0f) * 0.000621371f)
+        }
+        val distUnitStr = if (unitSystem == UnitSystem.METRIC) {
+            if ((session?.totalDistance3dM ?: 0f) >= 1000f) "km" else "m"
+        } else "mi"
+
+        TelemetryBentoCard(
+            rows = listOf(
+                listOf(
+                    StatTile(
+                        label = stringResource(R.string.metric_max_speed),
+                        value = Formatters.formatSpeed(session?.maxSpeedMps ?: 0f, unitSystem, 1),
+                        unit = Formatters.speedUnit(unitSystem),
+                        subtitle = stringResource(
+                            R.string.metric_avg_speed_sub,
+                            Formatters.formatSpeed(session?.avgDownhillSpeedMps ?: 0f, unitSystem, 1),
+                            Formatters.speedUnit(unitSystem)
+                        ),
+                        accent = AlpineOrange
+                    ),
+                    StatTile(
+                        label = stringResource(R.string.metric_runs_lifts),
+                        value = "${session?.runCount ?: 0} / ${session?.liftCount ?: 0}",
+                        subtitle = if ((session?.jumpCount ?: 0) > 0) {
+                            stringResource(R.string.metric_jumps_sub, session?.jumpCount ?: 0)
+                        } else {
+                            stringResource(R.string.metric_auto_detected)
+                        }
+                    )
                 ),
-                accent = AlpineOrange,
-                icon = Icons.Rounded.Speed
-            )
-            MetricCard(
-                label = stringResource(R.string.metric_runs_lifts),
-                value = "${session?.runCount ?: 0} / ${session?.liftCount ?: 0}",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                subtitle = if ((session?.jumpCount ?: 0) > 0) {
-                    stringResource(R.string.metric_jumps_sub, session?.jumpCount ?: 0)
-                } else {
-                    stringResource(R.string.metric_auto_detected)
-                },
-                icon = Icons.Rounded.DownhillSkiing
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            MetricCard(
-                label = stringResource(R.string.metric_distance_3d),
-                value = Formatters.formatDistance(session?.totalDistance3dM ?: 0f, unitSystem),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                icon = Icons.Rounded.Route
-            )
-            MetricCard(
-                label = stringResource(R.string.metric_altitude_msl),
-                value = Formatters.formatAltitude(liveState.currentAltitudeM, unitSystem),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                subtitle = if (liveState.sensorHealth.hasBarometer) {
-                    stringResource(R.string.metric_baro_fused)
-                } else {
-                    stringResource(R.string.metric_gnss_kalman)
-                },
-                icon = Icons.Rounded.Terrain
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            MetricCard(
-                label = stringResource(R.string.metric_ski_time),
-                value = Formatters.formatDuration(session?.skiingDurationSec ?: 0L),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                subtitle = localizedPowerProfile(liveState.powerProfileName),
-                icon = Icons.Rounded.Timer
-            )
-            MetricCard(
-                label = stringResource(R.string.metric_max_slope),
-                value = "${String.format(Locale.US, "%.0f", session?.maxSlopeDeg ?: 0f)}°",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                subtitle = stringResource(
-                    R.string.metric_peak_turn_sub,
-                    String.format(Locale.US, "%.1f", session?.peakTurnG ?: 1f)
+                listOf(
+                    StatTile(
+                        label = stringResource(R.string.metric_distance_3d),
+                        value = distValueStr,
+                        unit = distUnitStr
+                    ),
+                    StatTile(
+                        label = stringResource(R.string.metric_altitude_msl),
+                        value = if (liveState.currentAltitudeM.isNaN()) "--"
+                        else String.format(Locale.US, "%,.0f", Formatters.altitudeValue(liveState.currentAltitudeM, unitSystem)),
+                        unit = if (liveState.currentAltitudeM.isNaN()) null else Formatters.altitudeUnit(unitSystem),
+                        subtitle = if (liveState.sensorHealth.hasBarometer) {
+                            stringResource(R.string.metric_baro_fused)
+                        } else {
+                            stringResource(R.string.metric_gnss_kalman)
+                        }
+                    )
                 ),
-                icon = Icons.Rounded.Landscape
+                listOf(
+                    StatTile(
+                        label = stringResource(R.string.metric_ski_time),
+                        value = Formatters.formatDuration(session?.skiingDurationSec ?: 0L),
+                        subtitle = localizedPowerProfile(liveState.powerProfileName)
+                    ),
+                    StatTile(
+                        label = stringResource(R.string.metric_max_slope),
+                        value = "${String.format(Locale.US, "%.0f", session?.maxSlopeDeg ?: 0f)}°",
+                        subtitle = stringResource(
+                            R.string.metric_peak_turn_sub,
+                            String.format(Locale.US, "%.1f", session?.peakTurnG ?: 1f)
+                        )
+                    )
+                )
             )
-        }
+        )
 
         // Live Elevation Sparkline
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

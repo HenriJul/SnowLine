@@ -3,6 +3,8 @@ package com.snowline.skitracker.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.annotation.StringRes
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -306,6 +308,10 @@ fun SnowlineAppRoot(
         NavHost(
             navController = navController,
             startDestination = Tab.Track.route,
+            enterTransition = { EnterTransition.None },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ExitTransition.None },
             modifier = navModifier
         ) {
             composable(Tab.Map.route) {

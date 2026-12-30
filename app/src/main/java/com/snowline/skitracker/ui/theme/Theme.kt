@@ -12,44 +12,44 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.snowline.skitracker.data.ThemeMode
 
-private val GlacierDarkColorScheme = darkColorScheme(
-    primary = GlacierCyan,
-    onPrimary = Color(0xFF002022),
-    primaryContainer = Color(0xFF0E3E44),
-    onPrimaryContainer = GlacierCyan,
-    secondary = AlpineOrange,
-    onSecondary = Color(0xFF2B0E00),
-    secondaryContainer = AlpineOrangeContainer,
-    onSecondaryContainer = AlpineOrange,
-    tertiary = LiftAmber,
-    background = GlacierSlateBg,
+private val AlpineDarkColorScheme = darkColorScheme(
+    primary = AlpinePine,
+    onPrimary = Color(0xFF062113),
+    primaryContainer = Color(0xFF133322),
+    onPrimaryContainer = AlpinePine,
+    secondary = SwissCrimson,
+    onSecondary = Color.White,
+    secondaryContainer = SwissCrimsonContainer,
+    onSecondaryContainer = SwissCrimson,
+    tertiary = AlpineOchre,
+    background = ObsidianBg,
     onBackground = SummitWhite,
-    surface = GlacierSlateSurface,
+    surface = ObsidianSurface,
     onSurface = SummitWhite,
-    surfaceVariant = GlacierSlateSurfaceHigh,
+    surfaceVariant = ObsidianSurfaceHigh,
     onSurfaceVariant = MistGray,
-    outline = GlacierSlateOutline,
-    outlineVariant = Color(0xFF1F3040)
+    outline = ObsidianOutline,
+    outlineVariant = ObsidianOutlineSubtle
 )
 
-private val DaylightColorScheme = lightColorScheme(
-    primary = DaylightPrimary,
+private val AlpineLightColorScheme = lightColorScheme(
+    primary = AlpinePineDark,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFC5F2F5),
-    onPrimaryContainer = Color(0xFF002022),
-    secondary = AlpineOrange,
+    primaryContainer = Color(0xFFD5F2E2),
+    onPrimaryContainer = Color(0xFF092A19),
+    secondary = SwissCrimsonDark,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFFE5D5),
-    onSecondaryContainer = Color(0xFF5A2100),
-    tertiary = Color(0xFFB46900),
-    background = DaylightBg,
+    secondaryContainer = Color(0xFFFDE2E2),
+    onSecondaryContainer = Color(0xFF5C1111),
+    tertiary = AlpineOchreDark,
+    background = ChalkBg,
     onBackground = DaylightText,
-    surface = DaylightSurface,
+    surface = ChalkSurface,
     onSurface = DaylightText,
-    surfaceVariant = DaylightSurfaceHigh,
-    onSurfaceVariant = Color(0xFF4B6070),
-    outline = DaylightOutline,
-    outlineVariant = Color(0xFFD5E1EA)
+    surfaceVariant = ChalkSurfaceHigh,
+    onSurfaceVariant = Color(0xFF5B626C),
+    outline = ChalkOutline,
+    outlineVariant = ChalkOutlineSubtle
 )
 
 @Composable
@@ -71,8 +71,8 @@ fun SnowlineTheme(
             val ctx = LocalContext.current
             if (useDark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         }
-        useDark -> GlacierDarkColorScheme
-        else -> DaylightColorScheme
+        useDark -> AlpineDarkColorScheme
+        else -> AlpineLightColorScheme
     }
 
     MaterialTheme(

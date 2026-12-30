@@ -66,7 +66,9 @@ import com.snowline.skitracker.R
 import com.snowline.skitracker.data.ThemeMode
 import com.snowline.skitracker.data.UnitSystem
 import com.snowline.skitracker.ui.components.DifficultyBreakdownCard
-import com.snowline.skitracker.ui.components.MetricCard
+import com.snowline.skitracker.ui.components.StatTile
+import com.snowline.skitracker.ui.components.TelemetryBentoCard
+import java.util.Locale
 import com.snowline.skitracker.ui.theme.AlpineOrange
 import com.snowline.skitracker.ui.theme.SnowlineTheme
 import com.snowline.skitracker.util.Formatters
@@ -294,17 +296,9 @@ fun LogbookScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // All-Time / Season Totals (merged from Stats)
+                // All-Time / Season Totals (unified editorial bento card)
                 item(key = "stats_overview") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = if (selectedSeason == null) stringResource(R.string.stats_all_time_totals)
-                            else stringResource(R.string.stats_season_header, selectedSeason!!),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = primaryColor,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (availableSeasons.size > 1) {
                             Row(
                                 modifier = Modifier
@@ -326,78 +320,71 @@ fun LogbookScreen(
                                 }
                             }
                         }
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            MetricCard(
-                                label = stringResource(R.string.metric_total_vertical),
-                                value = Formatters.formatVertical(totalVert, unitSystem),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                accent = primaryColor,
-                                icon = Icons.Rounded.Height
-                            )
-                            MetricCard(
-                                label = stringResource(R.string.metric_ski_days),
-                                value = "${seasonFilteredSessions.size}",
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                subtitle = stringResource(R.string.metric_total_runs_sub, totalRuns),
-                                icon = Icons.Rounded.CalendarMonth
-                            )
+
+                        val vertUnit = Formatters.altitudeUnit(unitSystem)
+                        val totalDistStr = if (unitSystem == UnitSystem.METRIC) {
+                            if (totalDist >= 1000f) String.format(Locale.US, "%.1f", totalDist / 1000f)
+                            else String.format(Locale.US, "%.0f", totalDist)
+                        } else {
+                            String.format(Locale.US, "%.1f", totalDist * 0.000621371f)
                         }
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            MetricCard(
-                                label = stringResource(R.string.metric_ski_distance),
-                                value = Formatters.formatDistance(totalDist, unitSystem),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                icon = Icons.Rounded.Route
+                        val totalDistUnit = if (unitSystem == UnitSystem.METRIC) {
+                            if (totalDist >= 1000f) "km" else "m"
+                        } else "mi"
+
+                        TelemetryBentoCard(
+                            firstRowLarge = true,
+                            header = {
+                                Text(
+                                    text = if (selectedSeason == null) stringResource(R.string.stats_all_time_totals)
+                                    else stringResource(R.string.stats_season_header, selectedSeason!!),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                )
+                            },
+                            rows = listOf(
+                                listOf(
+                                    StatTile(
+                                        label = stringResource(R.string.metric_total_vertical),
+                                        value = String.format(Locale.US, "%,.0f", Formatters.altitudeValue(totalVert, unitSystem)),
+                                        unit = vertUnit,
+                                        accent = primaryColor
+                                    ),
+                                    StatTile(
+                                        label = stringResource(R.string.metric_ski_distance),
+                                        value = totalDistStr,
+                                        unit = totalDistUnit
+                                    )
+                                ),
+                                listOf(
+                                    StatTile(
+                                        label = stringResource(R.string.metric_ski_days),
+                                        value = "${seasonFilteredSessions.size}",
+                                        subtitle = stringResource(R.string.metric_total_runs_sub, totalRuns)
+                                    ),
+                                    StatTile(
+                                        label = stringResource(R.string.metric_max_speed_pb),
+                                        value = Formatters.formatSpeed(bestSpeed, unitSystem, 1),
+                                        unit = Formatters.speedUnit(unitSystem),
+                                        accent = AlpineOrange
+                                    )
+                                ),
+                                listOf(
+                                    StatTile(
+                                        label = stringResource(R.string.metric_biggest_day),
+                                        value = String.format(Locale.US, "%,.0f", Formatters.altitudeValue(bestVertDay, unitSystem)),
+                                        unit = vertUnit
+                                    ),
+                                    StatTile(
+                                        label = stringResource(R.string.metric_highest_peak),
+                                        value = if (highestAlt > 0f) String.format(Locale.US, "%,.0f", Formatters.altitudeValue(highestAlt, unitSystem)) else "--",
+                                        unit = if (highestAlt > 0f) vertUnit else null
+                                    )
+                                )
                             )
-                            MetricCard(
-                                label = stringResource(R.string.metric_max_speed_pb),
-                                value = "${Formatters.formatSpeed(bestSpeed, unitSystem, 1)} ${Formatters.speedUnit(unitSystem)}",
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                accent = AlpineOrange,
-                                icon = Icons.Rounded.Speed
-                            )
-                        }
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            MetricCard(
-                                label = stringResource(R.string.metric_biggest_day),
-                                value = Formatters.formatVertical(bestVertDay, unitSystem),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                icon = Icons.Rounded.Landscape
-                            )
-                            MetricCard(
-                                label = stringResource(R.string.metric_highest_peak),
-                                value = if (highestAlt > 0f) Formatters.formatAltitude(highestAlt, unitSystem) else "--",
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                icon = Icons.Rounded.Terrain
-                            )
-                        }
+                        )
                         DifficultyBreakdownCard(segments = seasonSegments)
                     }
                 }
@@ -473,11 +460,10 @@ private fun SessionCard(
     onClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
     ) {
         Column(

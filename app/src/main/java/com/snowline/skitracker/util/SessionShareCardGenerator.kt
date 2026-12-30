@@ -41,11 +41,11 @@ object SessionShareCardGenerator {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        // Glacier slate gradient background
+        // Obsidian graphite background
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(),
-                intArrayOf(0xFF0B1420.toInt(), 0xFF122338.toInt(), 0xFF0E1B2B.toInt()),
+                intArrayOf(0xFF0E0F11.toInt(), 0xFF17191C.toInt(), 0xFF111316.toInt()),
                 floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP
             )
@@ -61,11 +61,11 @@ object SessionShareCardGenerator {
         canvas.drawRoundRect(RectF(36f, 36f, WIDTH - 36f, HEIGHT - 36f), 40f, 40f, framePaint)
 
         // Brand pill
-        val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x265CE1E6 }
+        val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2634C77B }
         val pillRect = RectF(72f, 76f, 290f, 128f)
         canvas.drawRoundRect(pillRect, 26f, 26f, pillPaint)
         val pillText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF5CE1E6.toInt()
+            color = 0xFF34C77B.toInt()
             textSize = 26f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             letterSpacing = 0.14f
@@ -97,7 +97,7 @@ object SessionShareCardGenerator {
 
         // 2D Track Canvas Card
         val mapRect = RectF(72f, 296f, WIDTH - 72f, 770f)
-        val cardFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF152538.toInt() }
+        val cardFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF17191C.toInt() }
         val cardStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2f
@@ -118,12 +118,12 @@ object SessionShareCardGenerator {
         drawMetricTile(
             canvas, RectF(72f, row1Y, 72f + tileW, row1Y + tileH),
             context.getString(R.string.metric_vertical_drop).uppercase(locale),
-            Formatters.formatVertical(session.totalVerticalDropM, unitSystem), 0xFF5CE1E6.toInt()
+            Formatters.formatVertical(session.totalVerticalDropM, unitSystem), 0xFF34C77B.toInt()
         )
         drawMetricTile(
             canvas, RectF(72f + tileW + gap, row1Y, WIDTH - 72f, row1Y + tileH),
             context.getString(R.string.metric_max_speed).uppercase(locale),
-            "${Formatters.formatSpeed(session.maxSpeedMps, unitSystem)} ${Formatters.speedUnit(unitSystem)}", 0xFFFF7A2F.toInt()
+            "${Formatters.formatSpeed(session.maxSpeedMps, unitSystem)} ${Formatters.speedUnit(unitSystem)}", 0xFFE5484D.toInt()
         )
         val primarySkiDist = overrideSkiDistanceM?.takeIf { it > 0f }
             ?: session.descentDistance3dM.takeIf { it > 0f }
@@ -162,7 +162,7 @@ object SessionShareCardGenerator {
         value: String,
         valueColor: Int
     ) {
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF152538.toInt() }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF17191C.toInt() }
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2f
@@ -234,7 +234,7 @@ object SessionShareCardGenerator {
         val stride = (points.size / 400).coerceAtLeast(1)
 
         val liftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xB3FFB020.toInt()
+            color = 0xB3D9A441.toInt()
             strokeWidth = 4f
             style = Paint.Style.STROKE
             pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)
@@ -255,7 +255,7 @@ object SessionShareCardGenerator {
                 canvas.drawLine(tx(a.longitude), ty(a.latitude), tx(b.longitude), ty(b.latitude), liftPaint)
             } else {
                 val t = (b.speedMps / maxSpd).coerceIn(0f, 1f)
-                runPaint.color = ColorUtils.blendARGB(0xFF5CE1E6.toInt(), 0xFFFF7A2F.toInt(), t)
+                runPaint.color = ColorUtils.blendARGB(0xFF34C77B.toInt(), 0xFFE5484D.toInt(), t)
                 canvas.drawLine(tx(a.longitude), ty(a.latitude), tx(b.longitude), ty(b.latitude), runPaint)
             }
             i = next
@@ -263,8 +263,8 @@ object SessionShareCardGenerator {
 
         // Start & End markers
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
-        val startPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2ECC71.toInt() }
-        val endPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF7A2F.toInt() }
+        val startPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF34C77B.toInt() }
+        val endPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE5484D.toInt() }
         val first = points.first()
         val last = points.last()
         canvas.drawCircle(tx(first.longitude), ty(first.latitude), 12f, ringPaint)
@@ -301,7 +301,7 @@ object SessionShareCardGenerator {
         val span = (maxAlt - minAlt).coerceAtLeast(10f)
 
         val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF5CE1E6.toInt()
+            color = 0xFF34C77B.toInt()
             textSize = 22f
             textAlign = Paint.Align.RIGHT
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -356,14 +356,14 @@ object SessionShareCardGenerator {
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, chartTop, 0f, chartBottom,
-                0x595CE1E6, 0x055CE1E6,
+                0x5234C77B, 0x0534C77B,
                 Shader.TileMode.CLAMP
             )
         }
         canvas.drawPath(fill, fillPaint)
 
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF5CE1E6.toInt()
+            color = 0xFF34C77B.toInt()
             strokeWidth = 4.5f
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
