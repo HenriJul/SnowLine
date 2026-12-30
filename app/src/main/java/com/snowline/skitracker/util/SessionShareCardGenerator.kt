@@ -78,7 +78,7 @@ object SessionShareCardGenerator {
             textSize = 54f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val title = ellipsize(session.displayResortTitle, titlePaint, WIDTH - 144f)
+        val title = ellipsize(LocalizedLabels.resortDisplayName(context, session.displayResortTitle), titlePaint, WIDTH - 144f)
         canvas.drawText(title, 72f, 206f, titlePaint)
 
         val dateStr = buildString {

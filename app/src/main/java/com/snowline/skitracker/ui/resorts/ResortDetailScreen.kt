@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,8 +61,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.snowline.engine.model.Resort
+import com.snowline.engine.model.ResortCompletion
 import com.snowline.engine.model.ResortPack
 import com.snowline.engine.model.SkiSession
+import com.snowline.engine.model.TrackSegment
+import com.snowline.engine.resort.PisteMatcher
 import com.snowline.skitracker.R
 import com.snowline.skitracker.data.OpenSkiMapDetails
 import com.snowline.skitracker.data.ResortOnlineBundle
@@ -68,6 +73,7 @@ import com.snowline.skitracker.data.ResortOnlineRepository
 import com.snowline.skitracker.data.ResortRepository
 import com.snowline.skitracker.data.UnitSystem
 import com.snowline.skitracker.ui.components.CachedNetworkImage
+import com.snowline.skitracker.ui.components.DifficultyBadge
 import com.snowline.skitracker.ui.components.MetricCard
 import com.snowline.skitracker.ui.components.ResortVectorMapPreview
 import com.snowline.skitracker.ui.components.ZoomableImageDialog
@@ -92,6 +98,7 @@ import java.util.Locale
  * OpenSkiMap run/lift difficulty statistics, reference + live lift-pass prices,
  * official trail map viewer (with pinch-to-zoom), Wikipedia summary, and your Passport stats.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ResortDetailScreen(
     resort: Resort,
@@ -104,7 +111,8 @@ fun ResortDetailScreen(
     onToggleBookmark: () -> Unit,
     onViewOnMap: (Resort) -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    allSegments: List<TrackSegment> = emptyList()
 ) {
     val context = LocalContext.current
     val appLang = LocalConfiguration.current.locales[0]?.language ?: Locale.getDefault().language
@@ -117,6 +125,15 @@ fun ResortDetailScreen(
 
     val matchingSessions = remember(sessions, resort.id) {
         sessions.filter { it.resortId == resort.id }
+    }
+    val resortSegments = remember(allSegments, matchingSessions) {
+        val ids = matchingSessions.map { it.id }.toSet()
+        allSegments.filter { it.sessionId in ids }
+    }
+    val resortCompletion: ResortCompletion? = remember(vectorPack, resortSegments) {
+        val pack = vectorPack ?: return@remember null
+        if (resortSegments.isEmpty() || (pack.pistes.isEmpty() && pack.lifts.isEmpty())) null
+        else PisteMatcher.computeResortCompletion(pack, resortSegments)
     }
 
     LaunchedEffect(resort.id, appLang) {
@@ -306,7 +323,7 @@ fun ResortDetailScreen(
             }
         }
 
-        // User's Passport stats at this resort
+        // User's Passport stats & Piste Collector at this resort
         if (matchingSessions.isNotEmpty()) {
             val totalVert = matchingSessions.sumOf { it.totalVerticalDropM.toDouble() }.toFloat()
             val totalRuns = matchingSessions.sumOf { it.runCount }
@@ -318,7 +335,7 @@ fun ResortDetailScreen(
                     .fillMaxWidth()
                     .border(1.dp, primaryColor.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
             ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         stringResource(R.string.resort_passport_here),
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -337,6 +354,84 @@ fun ResortDetailScreen(
                         ),
                         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
                     )
+
+                    if (resortCompletion != null && (resortCompletion.totalPistes > 0 || resortCompletion.totalLifts > 0)) {
+                        Text(
+                            stringResource(R.string.passport_completion_header),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = SuccessMint,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                        if (resortCompletion.totalPistes > 0) {
+                            val pct = ((resortCompletion.skiedPistes * 100f) / resortCompletion.totalPistes).toInt().coerceIn(0, 100)
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    stringResource(
+                                        R.string.passport_pistes_progress,
+                                        resortCompletion.skiedPistes,
+                                        resortCompletion.totalPistes,
+                                        pct
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
+                                )
+                                LinearProgressIndicator(
+                                    progress = { resortCompletion.skiedPistes.toFloat() / resortCompletion.totalPistes.toFloat() },
+                                    color = SuccessMint,
+                                    trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(50))
+                                )
+                            }
+                        }
+                        if (resortCompletion.totalLifts > 0) {
+                            val pct = ((resortCompletion.riddenLifts * 100f) / resortCompletion.totalLifts).toInt().coerceIn(0, 100)
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    stringResource(
+                                        R.string.passport_lifts_progress,
+                                        resortCompletion.riddenLifts,
+                                        resortCompletion.totalLifts,
+                                        pct
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
+                                )
+                                LinearProgressIndicator(
+                                    progress = { resortCompletion.riddenLifts.toFloat() / resortCompletion.totalLifts.toFloat() },
+                                    color = primaryColor,
+                                    trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(50))
+                                )
+                            }
+                        }
+                        if (resortCompletion.collectedPisteNames.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(top = 2.dp)
+                            ) {
+                                resortCompletion.collectedPisteNames.take(18).forEach { (name, diff) ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        DifficultyBadge(diff, modifier = Modifier.size(8.dp))
+                                        Text(name, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -603,6 +698,7 @@ fun ResortDetailScreen(
                     ResortVectorMapPreview(
                         pack = pack,
                         onClick = { onViewOnMap(resort) },
+                        skiedPisteKeys = resortCompletion?.skiedPisteKeys.orEmpty(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(210.dp)

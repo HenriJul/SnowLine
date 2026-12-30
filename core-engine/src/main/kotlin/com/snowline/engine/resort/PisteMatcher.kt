@@ -1,14 +1,17 @@
 package com.snowline.engine.resort
 
 import com.snowline.engine.model.BoundingBox
+import com.snowline.engine.model.GeoPoint
 import com.snowline.engine.model.LiftFeature
 import com.snowline.engine.model.PisteDifficulty
 import com.snowline.engine.model.PisteFeature
 import com.snowline.engine.model.PisteHit
+import com.snowline.engine.model.ResortCompletion
 import com.snowline.engine.model.ResortPack
 import com.snowline.engine.model.SegmentMatchResult
 import com.snowline.engine.model.SegmentType
 import com.snowline.engine.model.TrackPoint
+import com.snowline.engine.model.TrackSegment
 import com.snowline.engine.util.GeoMath
 import kotlin.math.abs
 
@@ -209,9 +212,83 @@ object PisteMatcher {
         )
     }
 
-    private fun canonicalPisteKey(name: String): String {
-        val refMatch = REF_PREFIX_REGEX.find(name)
-        return refMatch?.groupValues?.get(1)?.lowercase() ?: name.lowercase()
+    fun canonicalPisteKey(name: String): String {
+        val refMatch = REF_PREFIX_REGEX.find(name.trim())
+        return refMatch?.groupValues?.get(1)?.lowercase() ?: name.trim().lowercase()
+    }
+
+    /** Computes the horizontal polyline length in meters along [geometry]. */
+    fun computePolylineLengthMeters(geometry: List<GeoPoint>): Double {
+        if (geometry.size < 2) return 0.0
+        var sum = 0.0
+        for (i in 0 until geometry.lastIndex) {
+            val a = geometry[i]
+            val b = geometry[i + 1]
+            sum += GeoMath.haversineMeters(a.lat, a.lon, b.lat, b.lon)
+        }
+        return sum
+    }
+
+    /**
+     * Computes resort completion ("Piste Collector") across all matched segments for a resort.
+     * Deduplicates fragmented OSM ways sharing the same `#ref` key.
+     */
+    fun computeResortCompletion(pack: ResortPack, segments: List<TrackSegment>): ResortCompletion {
+        val packPistesByKey = LinkedHashMap<String, Pair<String, PisteDifficulty>>()
+        for (p in pack.pistes) {
+            val name = p.name.trim()
+            if (name.isEmpty()) continue
+            val key = canonicalPisteKey(name)
+            val prev = packPistesByKey[key]
+            if (prev == null) {
+                packPistesByKey[key] = name to p.difficulty
+            } else {
+                val betterName = if (name.length < prev.first.length) name else prev.first
+                val betterDiff = if (prev.second != PisteDifficulty.UNKNOWN) prev.second else p.difficulty
+                packPistesByKey[key] = betterName to betterDiff
+            }
+        }
+
+        val skiedKeys = LinkedHashSet<String>()
+        for (seg in segments) {
+            if (seg.type != SegmentType.SKI_RUN) continue
+            val raw = seg.matchedName ?: continue
+            if (isPlaceholderSegmentName(raw)) continue
+            raw.split(" → ").map { it.trim() }.filter { it.isNotEmpty() }.forEach { token ->
+                val key = canonicalPisteKey(token)
+                if (key in packPistesByKey) {
+                    skiedKeys.add(key)
+                }
+            }
+        }
+
+        val collectedPistes = skiedKeys.mapNotNull { packPistesByKey[it] }
+            .sortedBy { it.first.lowercase() }
+
+        val packLiftNames = LinkedHashSet<String>()
+        for (l in pack.lifts) {
+            val n = l.name.trim().lowercase()
+            if (n.isNotEmpty()) packLiftNames.add(n)
+        }
+        val riddenLiftNames = LinkedHashSet<String>()
+        for (seg in segments) {
+            if (seg.type != SegmentType.LIFT_RIDE) continue
+            val raw = seg.matchedName?.trim() ?: continue
+            if (isPlaceholderSegmentName(raw)) continue
+            val key = raw.lowercase()
+            if (key in packLiftNames) {
+                riddenLiftNames.add(key)
+            }
+        }
+
+        return ResortCompletion(
+            skiedPistes = skiedKeys.size,
+            totalPistes = packPistesByKey.size,
+            riddenLifts = riddenLiftNames.size,
+            totalLifts = packLiftNames.size,
+            skiedPisteKeys = skiedKeys,
+            collectedPisteNames = collectedPistes
+        )
     }
 
     private fun matchLift(

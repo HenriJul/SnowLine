@@ -3,6 +3,8 @@ package com.snowline.skitracker.util
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import com.snowline.engine.model.LiftType
+import com.snowline.engine.model.PisteDifficulty
 import com.snowline.skitracker.R
 import com.snowline.skitracker.data.SnowQuality
 import com.snowline.skitracker.data.WeatherCondition
@@ -133,6 +135,46 @@ object LocalizedLabels {
         return context.getString(resId)
     }
 
+    fun resortDisplayName(context: Context, raw: String): String {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.equals("Backcountry", ignoreCase = true) ->
+                context.getString(R.string.resort_backcountry)
+            trimmed.startsWith("Backcountry (near ", ignoreCase = true) && trimmed.endsWith(")") -> {
+                val near = trimmed.substringAfter("near ", "").removeSuffix(")").trim()
+                if (near.isNotEmpty()) context.getString(R.string.resort_backcountry_near, near)
+                else context.getString(R.string.resort_backcountry)
+            }
+            trimmed.equals("Detecting...", ignoreCase = true) || trimmed.equals("Detecting…", ignoreCase = true) ->
+                context.getString(R.string.resort_detecting)
+            else -> raw
+        }
+    }
+
+    fun pisteDifficulty(context: Context, difficulty: PisteDifficulty): String = context.getString(
+        when (difficulty) {
+            PisteDifficulty.NOVICE -> R.string.piste_green
+            PisteDifficulty.EASY -> R.string.piste_blue
+            PisteDifficulty.INTERMEDIATE -> R.string.piste_red
+            PisteDifficulty.ADVANCED -> R.string.piste_black
+            PisteDifficulty.FREERIDE -> R.string.piste_freeride
+            PisteDifficulty.UNKNOWN -> R.string.piste_unknown
+        }
+    )
+
+    fun liftType(context: Context, liftType: LiftType?): String = context.getString(
+        when (liftType) {
+            LiftType.GONDOLA -> R.string.lift_gondola
+            LiftType.CHAIR_LIFT -> R.string.lift_chairlift
+            LiftType.CABLE_CAR -> R.string.lift_cable_car
+            LiftType.FUNITEL -> R.string.lift_funitel
+            LiftType.T_BAR -> R.string.lift_t_bar
+            LiftType.PLATTER -> R.string.lift_platter
+            LiftType.MAGIC_CARPET -> R.string.lift_magic_carpet
+            LiftType.UNKNOWN, null -> R.string.lift_generic
+        }
+    )
+
     fun powerProfile(context: Context, raw: String): String {
         val resId = when (raw.trim().lowercase(Locale.US)) {
             "cold eco" -> R.string.power_cold_eco
@@ -188,3 +230,15 @@ fun localizedWeatherTag(raw: String): String =
 @Composable
 fun localizedPowerProfile(raw: String): String =
     LocalizedLabels.powerProfile(LocalContext.current, raw)
+
+@Composable
+fun localizedResortDisplayName(raw: String): String =
+    LocalizedLabels.resortDisplayName(LocalContext.current, raw)
+
+@Composable
+fun localizedPisteDifficulty(difficulty: PisteDifficulty): String =
+    LocalizedLabels.pisteDifficulty(LocalContext.current, difficulty)
+
+@Composable
+fun localizedLiftType(liftType: LiftType?): String =
+    LocalizedLabels.liftType(LocalContext.current, liftType)

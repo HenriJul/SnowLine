@@ -142,6 +142,35 @@ class SessionRepository(
         }
     }
 
+    suspend fun getAllSegments(): List<TrackSegment> = withContext(Dispatchers.IO) {
+        val db = dbHelper.readableDatabase
+        val out = mutableListOf<TrackSegment>()
+        db.rawQuery("SELECT * FROM segments ORDER BY start_time_ms ASC", null).use { c ->
+            while (c.moveToNext()) {
+                out.add(readSegment(c))
+            }
+        }
+        out
+    }
+
+    suspend fun replaceSegmentsForSession(
+        sessionId: String,
+        segments: List<TrackSegment>
+    ) = withContext(writeDispatcher) {
+        val db = dbHelper.writableDatabase
+        db.transaction {
+            delete("segments", "session_id = ?", arrayOf(sessionId))
+            for (seg in segments) {
+                insert("segments", null, segmentToContentValues(seg))
+            }
+        }
+    }
+
+    suspend fun deletePhoto(photoId: String) = withContext(writeDispatcher) {
+        val db = dbHelper.writableDatabase
+        db.delete("session_photos", "id = ?", arrayOf(photoId))
+    }
+
     suspend fun getSegments(sessionId: String): List<TrackSegment> = withContext(Dispatchers.IO) {
         val db = dbHelper.readableDatabase
         val out = mutableListOf<TrackSegment>()

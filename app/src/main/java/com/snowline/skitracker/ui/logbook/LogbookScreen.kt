@@ -26,11 +26,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownhillSkiing
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Height
+import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -55,14 +61,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.snowline.engine.model.SkiSession
+import com.snowline.engine.model.TrackSegment
 import com.snowline.skitracker.R
 import com.snowline.skitracker.data.ThemeMode
 import com.snowline.skitracker.data.UnitSystem
+import com.snowline.skitracker.ui.components.DifficultyBreakdownCard
 import com.snowline.skitracker.ui.components.MetricCard
 import com.snowline.skitracker.ui.theme.AlpineOrange
 import com.snowline.skitracker.ui.theme.SnowlineTheme
 import com.snowline.skitracker.util.Formatters
 import com.snowline.skitracker.util.LocalizedLabels
+import com.snowline.skitracker.util.localizedResortDisplayName
 import com.snowline.skitracker.util.localizedSnowCondition
 import com.snowline.skitracker.util.localizedWeatherTag
 
@@ -78,7 +87,8 @@ fun LogbookScreen(
     onImportUris: (List<Uri>) -> Unit,
     onOpenSession: (String) -> Unit,
     modifier: Modifier = Modifier,
-    importProgress: String? = null
+    importProgress: String? = null,
+    allSegments: List<TrackSegment> = emptyList()
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
@@ -100,7 +110,9 @@ fun LogbookScreen(
             val localizedSnow = s.snowCondition?.let { LocalizedLabels.snowCondition(context, it) }
             val localizedWeather = s.weather?.let { LocalizedLabels.weatherTag(context, it) }
             val localizedCountry = s.country?.let { LocalizedLabels.country(context, it) }
+            val localizedResort = LocalizedLabels.resortDisplayName(context, s.displayResortTitle)
             s.displayResortTitle.lowercase().contains(q) ||
+                localizedResort.lowercase().contains(q) ||
                 (s.country?.lowercase()?.contains(q) == true) ||
                 (localizedCountry?.lowercase()?.contains(q) == true) ||
                 (s.snowCondition?.lowercase()?.contains(q) == true) ||
@@ -120,7 +132,13 @@ fun LogbookScreen(
         seasonFilteredSessions.sumOf { it.totalVerticalDropM.toDouble() }.toFloat()
     }
     val totalDist = remember(seasonFilteredSessions) {
-        seasonFilteredSessions.sumOf { it.totalDistance3dM.toDouble() }.toFloat()
+        seasonFilteredSessions.sumOf {
+            (if (it.descentDistance3dM > 0f) it.descentDistance3dM else it.totalDistance3dM).toDouble()
+        }.toFloat()
+    }
+    val seasonSegments = remember(allSegments, seasonFilteredSessions) {
+        val ids = seasonFilteredSessions.map { it.id }.toSet()
+        allSegments.filter { it.sessionId in ids }
     }
     val totalRuns = remember(seasonFilteredSessions) {
         seasonFilteredSessions.sumOf { it.runCount }
@@ -320,7 +338,8 @@ fun LogbookScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
-                                accent = primaryColor
+                                accent = primaryColor,
+                                icon = Icons.Rounded.Height
                             )
                             MetricCard(
                                 label = stringResource(R.string.metric_ski_days),
@@ -328,7 +347,8 @@ fun LogbookScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
-                                subtitle = stringResource(R.string.metric_total_runs_sub, totalRuns)
+                                subtitle = stringResource(R.string.metric_total_runs_sub, totalRuns),
+                                icon = Icons.Rounded.CalendarMonth
                             )
                         }
                         Row(
@@ -338,11 +358,12 @@ fun LogbookScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             MetricCard(
-                                label = stringResource(R.string.metric_distance_3d),
+                                label = stringResource(R.string.metric_ski_distance),
                                 value = Formatters.formatDistance(totalDist, unitSystem),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxHeight()
+                                    .fillMaxHeight(),
+                                icon = Icons.Rounded.Route
                             )
                             MetricCard(
                                 label = stringResource(R.string.metric_max_speed_pb),
@@ -350,7 +371,8 @@ fun LogbookScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
-                                accent = AlpineOrange
+                                accent = AlpineOrange,
+                                icon = Icons.Rounded.Speed
                             )
                         }
                         Row(
@@ -364,16 +386,19 @@ fun LogbookScreen(
                                 value = Formatters.formatVertical(bestVertDay, unitSystem),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxHeight()
+                                    .fillMaxHeight(),
+                                icon = Icons.Rounded.Landscape
                             )
                             MetricCard(
                                 label = stringResource(R.string.metric_highest_peak),
                                 value = if (highestAlt > 0f) Formatters.formatAltitude(highestAlt, unitSystem) else "--",
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxHeight()
+                                    .fillMaxHeight(),
+                                icon = Icons.Rounded.Terrain
                             )
                         }
+                        DifficultyBreakdownCard(segments = seasonSegments)
                     }
                 }
 
@@ -466,7 +491,7 @@ private fun SessionCard(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = session.displayResortTitle,
+                        text = localizedResortDisplayName(session.displayResortTitle),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

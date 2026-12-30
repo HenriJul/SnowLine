@@ -42,6 +42,7 @@ import com.snowline.skitracker.sensors.AndroidLocationSource
 import com.snowline.skitracker.sensors.AndroidSensorHub
 import com.snowline.skitracker.sensors.BatteryThermalMonitor
 import com.snowline.skitracker.util.Formatters
+import com.snowline.skitracker.util.LocalizedLabels
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -129,6 +130,7 @@ class TrackingForegroundService : Service() {
     private var currentSessionMeta: SkiSession? = null
 
     private var chunkIndex = 0
+    private var totalRecordedPoints = 0
     private val chunkBuffer = ArrayList<TrackPoint>(CHUNK_FLUSH_SIZE)
     private val elevationSparkline = ArrayDeque<Float>(MAX_SPARKLINE_POINTS)
     private val liveTrack = ArrayList<TrackPoint>(512)
@@ -228,6 +230,7 @@ class TrackingForegroundService : Service() {
                 return@launch
             }
             val existingPoints = sessionRepo.getTrackPoints(sessionId)
+            val existingSegments = sessionRepo.getSegments(sessionId)
             val nextChunk = sessionRepo.getNextChunkIndex(sessionId)
 
             resortRepo.ensureLoaded()
@@ -238,6 +241,7 @@ class TrackingForegroundService : Service() {
             driveDetectedAtMs = null
             currentSessionMeta = existingSession
             chunkIndex = nextChunk
+            totalRecordedPoints = existingPoints.size
             chunkBuffer.clear()
             elevationSparkline.clear()
             liveTrack.clear()
@@ -285,6 +289,32 @@ class TrackingForegroundService : Service() {
                 liveTrack.addAll(keep)
             }
 
+            // Preserve any previously matched OpenSkiMap piste/lift names onto replayed segments
+            val preservedSegments = segEngine.segments.map { replayed ->
+                val prevMatch = existingSegments.firstOrNull { old ->
+                    old.type == replayed.type &&
+                        !old.matchedName.isNullOrBlank() &&
+                        old.startTimeMs <= replayed.endTimeMs &&
+                        old.endTimeMs >= replayed.startTimeMs
+                }
+                if (prevMatch != null) {
+                    segEngine.updateSegmentMatch(
+                        replayed.id,
+                        prevMatch.matchedName,
+                        prevMatch.difficulty,
+                        prevMatch.liftType
+                    )
+                    replayed.copy(
+                        matchedName = prevMatch.matchedName,
+                        difficulty = prevMatch.difficulty,
+                        liftType = prevMatch.liftType
+                    )
+                } else {
+                    replayed
+                }
+            }
+            sessionRepo.replaceSegmentsForSession(sessionId, preservedSegments)
+
             val updatedSession = segEngine.currentSessionSnapshot(isActive = true).copy(
                 snowCondition = existingSession.snowCondition,
                 gear = existingSession.gear,
@@ -325,6 +355,7 @@ class TrackingForegroundService : Service() {
         currentResort = null
         currentSessionMeta = null
         chunkIndex = 0
+        totalRecordedPoints = 0
         chunkBuffer.clear()
         elevationSparkline.clear()
         liveTrack.clear()
@@ -457,7 +488,37 @@ class TrackingForegroundService : Service() {
         val remainingPoints = chunkBuffer.toList()
         chunkBuffer.clear()
         val capturedChunkIdx = chunkIndex++
+        val capturedTotalPts = totalRecordedPoints
         val sid = activeSessionId
+
+        val isEmptyQuickStop = capturedTotalPts < 2 || (
+            finalSession.resortName == "Detecting..." &&
+                finalSession.totalDistance3dM < 25f &&
+                finalSession.totalVerticalDropM < 5f &&
+                finalSession.runCount == 0 &&
+                finalSession.totalDurationSec < 60L
+            )
+
+        if (isEmptyQuickStop) {
+            serviceScope.launch {
+                sessionRepo.deleteSession(sid)
+                TrackingStateBus.update {
+                    it.copy(
+                        isTracking = false,
+                        isPaused = false,
+                        isDrivePaused = false,
+                        driveDetectedAtMs = null,
+                        activityState = ActivityState.IDLE,
+                        currentSession = null,
+                        liveTrackPoints = emptyList(),
+                        liveSegments = emptyList()
+                    )
+                }
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+            return
+        }
 
         serviceScope.launch {
             if (remainingPoints.isNotEmpty()) {
@@ -473,7 +534,7 @@ class TrackingForegroundService : Service() {
                     seg
                 }
             }
-            sessionRepo.upsertSegmentsBatch(matchedSegments)
+            sessionRepo.replaceSegmentsForSession(sid, matchedSegments)
             sessionRepo.upsertSession(finalSession)
 
             TrackingStateBus.update {
@@ -493,16 +554,20 @@ class TrackingForegroundService : Service() {
     }
 
     private fun addPhotoMarker(uri: String) {
-        val pt = lastPoint ?: return
+        if (activeSessionId.isBlank()) return
+        val pt = lastPoint
+        val lat = pt?.latitude ?: currentResort?.centroidLat ?: 0.0
+        val lon = pt?.longitude ?: currentResort?.centroidLon ?: 0.0
+        val alt = pt?.altitudeMslM ?: currentResort?.baseElevationM?.toFloat() ?: 0f
         val session = segEngine.currentSessionSnapshot(isActive = true)
         val photo = SessionPhoto(
             id = UUID.randomUUID().toString(),
             sessionId = activeSessionId,
             timestampMs = System.currentTimeMillis(),
             uri = uri,
-            latitude = pt.latitude,
-            longitude = pt.longitude,
-            altitudeM = pt.altitudeMslM,
+            latitude = lat,
+            longitude = lon,
+            altitudeM = alt,
             runNumber = (session.runCount + if (segEngine.state == ActivityState.SKIING) 1 else 0).coerceAtLeast(1)
         )
         serviceScope.launch {
@@ -599,6 +664,7 @@ class TrackingForegroundService : Service() {
         }
 
         lastPoint = stamped
+        totalRecordedPoints++
         liveTrack.add(stamped)
         chunkBuffer.add(stamped)
 
@@ -860,7 +926,9 @@ class TrackingForegroundService : Service() {
             state == ActivityState.ON_LIFT -> getString(R.string.state_on_lift)
             else -> getString(R.string.notif_state_tracking)
         }
-        val title = session?.let { "$stateLabel · ${it.displayResortTitle}" } ?: getString(R.string.notif_starting)
+        val title = session?.let {
+            "$stateLabel · ${LocalizedLabels.resortDisplayName(this, it.displayResortTitle)}"
+        } ?: getString(R.string.notif_starting)
         val vert = session?.let { Formatters.formatVertical(it.totalVerticalDropM, unit) } ?: "0 m"
         val speedStr = "${Formatters.formatSpeed(speedMps, unit, 0)} ${Formatters.speedUnit(unit)}"
         val runs = session?.runCount ?: 0

@@ -65,6 +65,7 @@ import androidx.navigation.navArgument
 import com.snowline.engine.importer.TrackImportPipeline
 import com.snowline.engine.model.Resort
 import com.snowline.engine.model.SkiSession
+import com.snowline.engine.model.TrackSegment
 import com.snowline.skitracker.AppContainer
 import com.snowline.skitracker.R
 import com.snowline.skitracker.service.TrackingForegroundService
@@ -79,6 +80,7 @@ import com.snowline.skitracker.ui.stats.SensorDiagnosticsScreen
 import com.snowline.skitracker.ui.theme.AlpineOrange
 import com.snowline.skitracker.ui.track.TrackScreen
 import com.snowline.skitracker.util.AppLocaleHelper
+import com.snowline.skitracker.util.Formatters
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -111,6 +113,7 @@ fun SnowlineAppRoot(
     val prefs by container.preferencesStore.state.collectAsState()
     val incomingUri by pendingImportUri.collectAsState()
     var resortCount by remember { mutableStateOf(0) }
+    var allSegments by remember { mutableStateOf<List<TrackSegment>>(emptyList()) }
     var selectedMapSessionId by remember { mutableStateOf<String?>(null) }
     var selectedResort by remember { mutableStateOf<Resort?>(null) }
     var orphanedSession by remember { mutableStateOf<SkiSession?>(null) }
@@ -245,8 +248,26 @@ fun SnowlineAppRoot(
         resortCount = container.resortRepository.ensureLoaded().size
         container.offlineMapManager.refreshRegions()
         if (!liveState.isTracking) {
-            orphanedSession = container.sessionRepository.getActiveSessions().firstOrNull()
+            val active = container.sessionRepository.getActiveSessions()
+            for (orphan in active) {
+                val pts = container.sessionRepository.getTrackPoints(orphan.id)
+                if (pts.size < 2 && orphan.resortName == "Detecting...") {
+                    container.sessionRepository.deleteSession(orphan.id)
+                } else {
+                    orphanedSession = orphan
+                    break
+                }
+            }
         }
+    }
+
+    LaunchedEffect(sessions) {
+        allSegments = container.sessionRepository.getAllSegments()
+    }
+
+    val todayFinishedSession = remember(sessions, liveState.isTracking) {
+        if (liveState.isTracking) null
+        else sessions.firstOrNull { !it.isActive && Formatters.isSameLocalDay(it.startTimeMs) }
     }
 
     LaunchedEffect(liveState.isTracking) {
@@ -323,7 +344,8 @@ fun SnowlineAppRoot(
                     onDismissImportSuccess = { importSuccess = null },
                     onImportUris = ::handleImport,
                     onOpenSession = { id -> navController.navigate("session/$id") },
-                    importProgress = importProgress
+                    importProgress = importProgress,
+                    allSegments = allSegments
                 )
             }
             composable(Tab.Track.route) {
@@ -374,6 +396,15 @@ fun SnowlineAppRoot(
                             container.sessionRepository.replaceSessionTrackAndSegments(recomputed, segments, pts)
                         }
                     },
+                    todayFinishedSession = todayFinishedSession,
+                    onResumeTodaySession = { sid ->
+                        selectedMapSessionId = null
+                        TrackingForegroundService.sendAction(
+                            context,
+                            TrackingForegroundService.ACTION_RESUME_SESSION,
+                            sessionId = sid
+                        )
+                    },
                     onResumeFromDrive = {
                         TrackingForegroundService.sendAction(
                             context,
@@ -401,7 +432,8 @@ fun SnowlineAppRoot(
                         selectedResort = resort
                         navController.navigate("resort_detail")
                     },
-                    onBack = null
+                    onBack = null,
+                    allSegments = allSegments
                 )
             }
             composable(Tab.Settings.route) {
@@ -434,7 +466,8 @@ fun SnowlineAppRoot(
                         selectedResort = r
                         navController.navigate("resort_map")
                     },
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    allSegments = allSegments
                 )
             }
             composable("resort_map") {
@@ -484,6 +517,15 @@ fun SnowlineAppRoot(
                     onOpenResort = { resort ->
                         selectedResort = resort
                         navController.navigate("resort_detail")
+                    },
+                    onResumeSession = { sid ->
+                        selectedMapSessionId = null
+                        TrackingForegroundService.sendAction(
+                            context,
+                            TrackingForegroundService.ACTION_RESUME_SESSION,
+                            sessionId = sid
+                        )
+                        navigateToTab(Tab.Track)
                     }
                 )
             }

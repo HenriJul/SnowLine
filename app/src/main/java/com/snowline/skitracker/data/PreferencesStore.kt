@@ -27,7 +27,7 @@ enum class ThemeMode(val label: String) {
 }
 
 enum class MapLayerStyle(val label: String) {
-    TOPO_PISTES("Topo + Pistes"),
+    TOPO_PISTES("Topography"),
     SATELLITE_PISTES("Satellite"),
     VECTOR_PISTES("Vector"),
     OFFLINE("Offline")

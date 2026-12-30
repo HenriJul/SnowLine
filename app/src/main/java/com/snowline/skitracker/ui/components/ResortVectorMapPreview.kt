@@ -34,6 +34,7 @@ import com.snowline.engine.model.ActivityState
 import com.snowline.engine.model.GeoPoint
 import com.snowline.engine.model.ResortPack
 import com.snowline.engine.model.TrackPoint
+import com.snowline.engine.resort.PisteMatcher
 import com.snowline.skitracker.R
 import com.snowline.skitracker.ui.theme.AlpineOrange
 import com.snowline.skitracker.ui.theme.LiftAmber
@@ -47,7 +48,8 @@ fun ResortVectorMapPreview(
     pack: ResortPack,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    trackPoints: List<TrackPoint> = emptyList()
+    trackPoints: List<TrackPoint> = emptyList(),
+    skiedPisteKeys: Set<String> = emptySet()
 ) {
     val bgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
@@ -106,9 +108,11 @@ fun ResortVectorMapPreview(
                 y = offsetY + (maxLat - lat).toFloat() * scale
             )
 
-            // 1. Piste casing + difficulty-colored lines
+            // 1. Piste casing + difficulty-colored lines (highlighting collected pistes when available)
             val pisteStroke = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val skiedStroke = Stroke(width = 3.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
             val casingStroke = Stroke(width = 4.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val hasCompletion = skiedPisteKeys.isNotEmpty()
             for (piste in pack.pistes) {
                 if (piste.geometry.size < 2) continue
                 val path = Path()
@@ -116,8 +120,20 @@ fun ResortVectorMapPreview(
                     val o = toOffset(pt.lat, pt.lon)
                     if (idx == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
                 }
-                drawPath(path, color = pisteCasing, style = casingStroke)
-                drawPath(path, color = difficultyColor(piste.difficulty).copy(alpha = 0.88f), style = pisteStroke)
+                val isSkied = hasCompletion && piste.name.isNotBlank() && PisteMatcher.canonicalPisteKey(piste.name) in skiedPisteKeys
+                val alpha = when {
+                    !hasCompletion -> 0.88f
+                    isSkied -> 1.0f
+                    else -> 0.25f
+                }
+                if (!hasCompletion || isSkied) {
+                    drawPath(path, color = pisteCasing, style = casingStroke)
+                }
+                drawPath(
+                    path,
+                    color = difficultyColor(piste.difficulty).copy(alpha = alpha),
+                    style = if (isSkied) skiedStroke else pisteStroke
+                )
             }
 
             // 2. Dashed lifts

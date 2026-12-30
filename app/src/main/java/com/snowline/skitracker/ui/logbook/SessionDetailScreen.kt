@@ -1,6 +1,9 @@
 package com.snowline.skitracker.ui.logbook
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,13 +32,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DownhillSkiing
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Height
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -59,7 +68,12 @@ import com.snowline.skitracker.data.ResortOnlineBundle
 import com.snowline.skitracker.data.ResortOnlineRepository
 import com.snowline.skitracker.data.ResortRepository
 import com.snowline.skitracker.ui.components.CachedNetworkImage
+import com.snowline.skitracker.ui.components.DifficultyBreakdownCard
+import com.snowline.skitracker.ui.components.FullScreenPhotoViewerDialog
+import com.snowline.skitracker.ui.components.LocalPhotoImage
+import com.snowline.skitracker.ui.components.PhotoSourceDialog
 import com.snowline.skitracker.ui.components.ResortVectorMapPreview
+import com.snowline.skitracker.ui.components.TimeBreakdownCard
 import com.snowline.skitracker.ui.components.ZoomableImageDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -111,10 +125,13 @@ import com.snowline.skitracker.ui.components.MetricCard
 import com.snowline.skitracker.ui.theme.AlpineOrange
 import com.snowline.skitracker.ui.theme.LiftAmber
 import com.snowline.skitracker.util.Formatters
+import com.snowline.skitracker.util.PhotoStorageHelper
 import com.snowline.skitracker.util.SessionShareCardGenerator
 import com.snowline.skitracker.util.localizedActivityType
+import com.snowline.skitracker.util.localizedResortDisplayName
 import com.snowline.skitracker.util.localizedSnowCondition
 import com.snowline.skitracker.util.localizedWeatherTag
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -132,7 +149,8 @@ fun SessionDetailScreen(
     onBack: () -> Unit,
     onViewOnMap: (sessionId: String, focusSegmentId: String?) -> Unit,
     onOpenResort: (Resort) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onResumeSession: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val appLang = LocalConfiguration.current.locales[0]?.language ?: Locale.getDefault().language
@@ -154,7 +172,95 @@ fun SessionDetailScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
     var showTrimDialog by remember { mutableStateOf(false) }
+    var showPhotoSourceDialog by remember { mutableStateOf(false) }
+    var viewingPhoto by remember { mutableStateOf<SessionPhoto?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var isSharingCard by remember { mutableStateOf(false) }
+
+    fun attachPhoto(uriString: String) {
+        val currentSession = session ?: return
+        scope.launch {
+            val anchorPt = focusedSegment?.let { seg ->
+                dbPoints.filter { it.timestampMs in seg.startTimeMs..seg.endTimeMs }.let { list ->
+                    if (list.isNotEmpty()) list[list.size / 2] else null
+                }
+            } ?: dbPoints.let { list -> if (list.isNotEmpty()) list[list.size / 2] else null }
+
+            val photo = SessionPhoto(
+                id = UUID.randomUUID().toString(),
+                sessionId = currentSession.id,
+                timestampMs = anchorPt?.timestampMs ?: System.currentTimeMillis(),
+                uri = uriString,
+                latitude = anchorPt?.latitude ?: matchedResort?.centroidLat ?: 0.0,
+                longitude = anchorPt?.longitude ?: matchedResort?.centroidLon ?: 0.0,
+                altitudeM = anchorPt?.altitudeMslM ?: matchedResort?.baseElevationM?.toFloat() ?: 0f,
+                runNumber = focusedSegment?.index ?: currentSession.runCount.coerceAtLeast(1)
+            )
+            sessionRepository.insertPhoto(photo)
+            photos = sessionRepository.getPhotos(currentSession.id)
+        }
+    }
+
+    val galleryPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val persisted = withContext(Dispatchers.IO) {
+                    PhotoStorageHelper.copyGalleryUriToInternal(context, uri)
+                }
+                attachPhoto(persisted ?: uri.toString())
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        val file = pendingCameraFile
+        pendingCameraFile = null
+        if (success && file != null && file.exists() && file.length() > 0L) {
+            attachPhoto(android.net.Uri.fromFile(file).toString())
+        } else {
+            file?.delete()
+        }
+    }
+
+    if (showPhotoSourceDialog) {
+        PhotoSourceDialog(
+            onTakePhoto = {
+                val (file, contentUri) = PhotoStorageHelper.createCameraPhotoTarget(context)
+                pendingCameraFile = file
+                runCatching { cameraLauncher.launch(contentUri) }
+            },
+            onPickGallery = {
+                galleryPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onDismiss = { showPhotoSourceDialog = false }
+        )
+    }
+
+    viewingPhoto?.let { photo ->
+        FullScreenPhotoViewerDialog(
+            photo = photo,
+            unitSystem = unitSystem,
+            onDismiss = { viewingPhoto = null },
+            onDelete = {
+                viewingPhoto = null
+                scope.launch {
+                    sessionRepository.deletePhoto(photo.id)
+                    PhotoStorageHelper.deleteInternalPhotoIfOwned(context, photo.uri)
+                    photos = sessionRepository.getPhotos(sessionId)
+                }
+            },
+            onShowOnMap = {
+                viewingPhoto = null
+                onViewOnMap(sessionId, null)
+            }
+        )
+    }
 
     suspend fun runOpenSkiMapMatching(
         currentSegments: List<TrackSegment>,
@@ -276,7 +382,12 @@ fun SessionDetailScreen(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text(stringResource(R.string.detail_delete_title)) },
             text = {
-                Text(stringResource(R.string.detail_delete_body, session?.displayResortTitle ?: ""))
+                Text(
+                    stringResource(
+                        R.string.detail_delete_body,
+                        session?.displayResortTitle?.let { localizedResortDisplayName(it) } ?: ""
+                    )
+                )
             },
             confirmButton = {
                 TextButton(
@@ -438,7 +549,8 @@ fun SessionDetailScreen(
                     }
             ) {
                 Text(
-                    current?.displayResortTitle ?: stringResource(R.string.detail_loading),
+                    current?.displayResortTitle?.let { localizedResortDisplayName(it) }
+                        ?: stringResource(R.string.detail_loading),
                     style = MaterialTheme.typography.titleLarge
                 )
                 current?.let {
@@ -565,6 +677,17 @@ fun SessionDetailScreen(
         }
 
         if (current != null) {
+            if (!current.isActive && !liveState.isTracking && onResumeSession != null && Formatters.isSameLocalDay(current.startTimeMs)) {
+                FilledTonalButton(
+                    onClick = { onResumeSession(current.id) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.detail_resume_today))
+                }
+            }
+
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -577,7 +700,8 @@ fun SessionDetailScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                    accent = primaryColor
+                    accent = primaryColor,
+                    icon = Icons.Rounded.Height
                 )
                 MetricCard(
                     label = stringResource(R.string.metric_max_speed),
@@ -585,7 +709,8 @@ fun SessionDetailScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                    accent = AlpineOrange
+                    accent = AlpineOrange,
+                    icon = Icons.Rounded.Speed
                 )
             }
             Row(
@@ -613,7 +738,8 @@ fun SessionDetailScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
-                        subtitle = subtitle
+                        subtitle = subtitle,
+                        icon = Icons.Rounded.Route
                     )
                 } else {
                     MetricCard(
@@ -622,7 +748,8 @@ fun SessionDetailScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
-                        subtitle = null
+                        subtitle = null,
+                        icon = Icons.Rounded.Route
                     )
                 }
                 MetricCard(
@@ -634,9 +761,31 @@ fun SessionDetailScreen(
                     subtitle = stringResource(
                         R.string.metric_max_slope_sub,
                         String.format(Locale.US, "%.0f", current.maxSlopeDeg)
-                    )
+                    ),
+                    icon = Icons.Rounded.DownhillSkiing
                 )
             }
+
+            // Time Breakdown on Mountain (Skiing / Lifts / Breaks)
+            val fallbackSkiSec = remember(segments) {
+                segments.filter { it.type == SegmentType.SKI_RUN }.sumOf { it.durationSec }
+            }
+            val fallbackLiftSec = remember(segments) {
+                segments.filter { it.type == SegmentType.LIFT_RIDE }.sumOf { it.durationSec }
+            }
+            val skiSec = if (current.skiingDurationSec > 0L) current.skiingDurationSec else fallbackSkiSec
+            val liftSec = if (current.liftDurationSec > 0L) current.liftDurationSec else fallbackLiftSec
+            if (current.totalDurationSec > 0L || skiSec > 0L || liftSec > 0L) {
+                TimeBreakdownCard(
+                    skiingSec = skiSec,
+                    liftSec = liftSec,
+                    pausedSec = current.pausedDurationSec,
+                    totalSec = current.totalDurationSec
+                )
+            }
+
+            // Slope Difficulty Breakdown
+            DifficultyBreakdownCard(segments = segments)
 
             // Synchronized interactive elevation & speed chart
             Surface(
@@ -884,11 +1033,85 @@ fun SessionDetailScreen(
                 }
             }
 
-            if (photos.isNotEmpty()) {
-                Text(
-                    stringResource(R.string.detail_tagged_photos, photos.size),
-                    style = MaterialTheme.typography.labelMedium.copy(color = primaryColor)
-                )
+            // Photo Gallery Card (Take Photo / Choose from Gallery / View / Delete / Show on Map)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            stringResource(R.string.photo_gallery_header, photos.size),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = primaryColor,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                        FilledTonalButton(onClick = { showPhotoSourceDialog = true }) {
+                            Icon(Icons.Rounded.CameraAlt, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.photo_add_title))
+                        }
+                    }
+                    if (photos.isEmpty()) {
+                        Text(
+                            stringResource(R.string.photo_gallery_empty),
+                            style = MaterialTheme.typography.bodySmall.copy(color = mutedColor)
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            photos.forEach { photo ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(104.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                                        .clickable { viewingPhoto = photo }
+                                ) {
+                                    LocalPhotoImage(
+                                        uriString = photo.uri,
+                                        contentDescription = stringResource(
+                                            R.string.photo_viewer_run_sub,
+                                            photo.runNumber,
+                                            Formatters.formatTime(photo.timestampMs),
+                                            Formatters.formatAltitude(photo.altitudeM, unitSystem)
+                                        ),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(5.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color.Black.copy(alpha = 0.6f))
+                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = Formatters.formatTime(photo.timestampMs),
+                                            style = MaterialTheme.typography.labelSmall.copy(color = Color.White)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // OpenSkiMap Pistes & Lifts Taken summary card

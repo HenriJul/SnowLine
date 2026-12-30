@@ -66,6 +66,13 @@ object Formatters {
     fun formatTime(timestampMs: Long): String =
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestampMs))
 
+    fun isSameLocalDay(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val a = java.util.Calendar.getInstance().apply { timeInMillis = timestampMs }
+        val b = java.util.Calendar.getInstance().apply { timeInMillis = nowMs }
+        return a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) &&
+            a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)
+    }
+
     fun formatSeasonLabel(timestampMs: Long): String {
         val cal = java.util.Calendar.getInstance().apply { timeInMillis = timestampMs }
         val year = cal.get(java.util.Calendar.YEAR)

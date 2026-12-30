@@ -202,7 +202,7 @@
     <string name="export_chooser">%1$s exportieren</string>
 
     <!-- Map Screen -->
-    <string name="map_layer_topo">Topo + OpenSkiMap</string>
+    <string name="map_layer_topo">Topografie</string>
     <string name="map_layer_satellite">Satellit</string>
     <string name="map_layer_vector">Vektor</string>
     <string name="map_layer_offline">Offline</string>
@@ -455,4 +455,69 @@
     <string name="detail_pistes_match_btn">Pisten abgleichen (OpenSkiMap)</string>
     <string name="detail_pistes_rematch">Neu abgleichen</string>
     <string name="detail_pistes_none_yet">Tippen, um gefahrene Pisten &amp; Lifte über OpenSkiMap zu erkennen.</string>
+
+    <!-- Backcountry & Resort Status -->
+    <string name="resort_backcountry">Freies Gelände</string>
+    <string name="resort_backcountry_near">Freies Gelände (nahe %1$s)</string>
+    <string name="resort_detecting">Wird erkannt…</string>
+
+    <!-- Piste Difficulties & Lift Types -->
+    <string name="piste_freeride">Freeride</string>
+    <string name="piste_unknown">Unbewertet</string>
+    <string name="piste_unnamed">Unbenannte Piste</string>
+    <string name="lift_gondola">Gondelbahn</string>
+    <string name="lift_chairlift">Sessellift</string>
+    <string name="lift_cable_car">Seilbahn</string>
+    <string name="lift_funitel">Funitel</string>
+    <string name="lift_t_bar">Schlepplift</string>
+    <string name="lift_platter">Tellerlift</string>
+    <string name="lift_magic_carpet">Zauberteppich</string>
+    <string name="lift_generic">Skilift</string>
+
+    <!-- Clickable Map Route & GPS Point Inspection -->
+    <string name="map_inspect_piste_type">Abfahrtspiste</string>
+    <string name="map_inspect_lift_type">Skilift</string>
+    <string name="map_inspect_length">Länge</string>
+    <string name="map_inspect_difficulty">Schwierigkeit</string>
+    <string name="map_inspect_open_osm">OpenSkiMap</string>
+    <string name="map_inspect_skied_count">%1$d× gefahren</string>
+    <string name="map_inspect_ridden_count">%1$d× gefahren</string>
+    <string name="map_inspect_gps_title">GPS-Trackpunkt</string>
+    <string name="map_inspect_speed">Tempo</string>
+    <string name="map_inspect_altitude">Höhe</string>
+    <string name="map_inspect_slope">Gefälle</string>
+    <string name="map_inspect_time">Zeit</string>
+    <string name="map_inspect_elevation_band">%1$d m → %2$d m</string>
+
+    <!-- Resume Same-Day Finished Session -->
+    <string name="detail_resume_today">Skitag fortsetzen</string>
+    <string name="track_resume_today_title">Heutigen Skitag fortsetzen?</string>
+    <string name="track_resume_today_btn">Fortsetzen</string>
+
+    <!-- Photos: Camera, Gallery, Viewer & Map Pins -->
+    <string name="photo_add_title">Foto hinzufügen</string>
+    <string name="photo_take_camera">Foto aufnehmen</string>
+    <string name="photo_choose_gallery">Aus Galerie wählen</string>
+    <string name="photo_gallery_header">FOTOS (%1$d)</string>
+    <string name="photo_gallery_empty">Mache Fotos auf der Piste oder füge Bilder aus der Galerie hinzu.</string>
+    <string name="photo_viewer_run_sub">Abfahrt #%1$d · %2$s · %3$s</string>
+    <string name="photo_viewer_delete_confirm">Dieses Foto vom Skitag entfernen?</string>
+    <string name="photo_added_banner">Foto zum Skitag hinzugefügt</string>
+    <string name="photo_show_on_map">Auf Karte zeigen</string>
+
+    <!-- Time Breakdown on Mountain -->
+    <string name="detail_time_header">ZEIT AM BERG</string>
+    <string name="detail_time_skiing">Skifahren</string>
+    <string name="detail_time_lifts">Lift</string>
+    <string name="detail_time_breaks">Pausen</string>
+
+    <!-- Slope Difficulty Breakdown -->
+    <string name="difficulty_breakdown_header">SCHWIERIGKEITSGRADE</string>
+    <string name="difficulty_breakdown_runs_sub">%1$d erkannte Abfahrt(en)</string>
+
+    <!-- Resort Completion (Piste Collector) -->
+    <string name="passport_completion_header">PISTEN-SAMMLER</string>
+    <string name="passport_pistes_progress">Pisten: %1$d / %2$d (%3$d%%)</string>
+    <string name="passport_lifts_progress">Lifte: %1$d / %2$d (%3$d%%)</string>
+    <string name="passport_card_badge">%1$d/%2$d Pisten</string>
 </resources>

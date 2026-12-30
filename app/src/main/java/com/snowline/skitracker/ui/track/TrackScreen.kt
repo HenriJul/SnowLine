@@ -31,17 +31,32 @@ import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.DownhillSkiing
 import androidx.compose.material.icons.rounded.GpsFixed
+import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Terrain
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.ui.res.stringResource
 import com.snowline.skitracker.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import com.snowline.skitracker.ui.components.PhotoSourceDialog
+import com.snowline.skitracker.util.PhotoStorageHelper
+import com.snowline.skitracker.util.localizedResortDisplayName
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -107,17 +122,31 @@ fun TrackScreen(
     orphanedSession: SkiSession? = null,
     onResumeOrphaned: (String) -> Unit = {},
     onFinalizeOrphaned: (String) -> Unit = {},
+    todayFinishedSession: SkiSession? = null,
+    onResumeTodaySession: (String) -> Unit = {},
     onResumeFromDrive: () -> Unit = {},
     onStopAndTrimDrive: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     var menuExpanded by remember { mutableStateOf(false) }
+    var showPhotoDialog by remember { mutableStateOf(false) }
+    var pendingCameraFile by remember { mutableStateOf<java.io.File?>(null) }
+    var showPhotoSavedBanner by remember { mutableStateOf(false) }
     // Lift / post-run hierarchy: Vertical Drop first (not live speed while skiing)
     var heroMode by remember { mutableIntStateOf(0) } // 0=Vert Drop, 1=Max Speed, 2=Altitude, 3=Distance
     var isBatteryUnrestricted by remember {
         mutableStateOf(BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context))
+    }
+
+    LaunchedEffect(liveState.lastPhotoFeedbackMs) {
+        if (liveState.lastPhotoFeedbackMs > 0L) {
+            showPhotoSavedBanner = true
+            delay(2500L)
+            showPhotoSavedBanner = false
+        }
     }
 
     DisposableEffect(lifecycleOwner, context) {
@@ -146,7 +175,42 @@ fun TrackScreen(
     val photoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) onAddPhotoUri(uri.toString())
+        if (uri != null) {
+            scope.launch {
+                val persisted = withContext(Dispatchers.IO) {
+                    PhotoStorageHelper.copyGalleryUriToInternal(context, uri)
+                }
+                onAddPhotoUri(persisted ?: uri.toString())
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        val file = pendingCameraFile
+        pendingCameraFile = null
+        if (success && file != null && file.exists() && file.length() > 0L) {
+            onAddPhotoUri(android.net.Uri.fromFile(file).toString())
+        } else {
+            file?.delete()
+        }
+    }
+
+    if (showPhotoDialog) {
+        PhotoSourceDialog(
+            onTakePhoto = {
+                val (file, contentUri) = PhotoStorageHelper.createCameraPhotoTarget(context)
+                pendingCameraFile = file
+                runCatching { cameraLauncher.launch(contentUri) }
+            },
+            onPickGallery = {
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onDismiss = { showPhotoDialog = false }
+        )
     }
 
     fun requestPermissionsAndStart() {
@@ -171,8 +235,8 @@ fun TrackScreen(
 
     val session = liveState.currentSession
     val resortLabel = when {
-        liveState.currentResortMatch != null -> liveState.currentResortMatch.displayName
-        session != null -> session.displayResortTitle
+        liveState.currentResortMatch != null -> localizedResortDisplayName(liveState.currentResortMatch.displayName)
+        session != null -> localizedResortDisplayName(session.displayResortTitle)
         else -> stringResource(R.string.track_auto_detecting)
     }
 
@@ -382,7 +446,7 @@ fun TrackScreen(
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                                 )
                                 Text(
-                                    "${orphan.displayResortTitle} · ${Formatters.formatDate(orphan.startTimeMs)}",
+                                    "${localizedResortDisplayName(orphan.displayResortTitle)} · ${Formatters.formatDate(orphan.startTimeMs)}",
                                     style = MaterialTheme.typography.bodyMedium.copy(color = mutedColor)
                                 )
                             }
@@ -405,6 +469,67 @@ fun TrackScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Same-Day Resume Finished Ski Day Banner
+        AnimatedVisibility(visible = !liveState.isTracking && orphanedSession == null && todayFinishedSession != null) {
+            todayFinishedSession?.let { today ->
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, primaryColor.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Restore,
+                            contentDescription = null,
+                            tint = primaryColor
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.track_resume_today_title),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                "${localizedResortDisplayName(today.displayResortTitle)} · ${Formatters.formatVertical(today.totalVerticalDropM, unitSystem)}",
+                                style = MaterialTheme.typography.bodySmall.copy(color = mutedColor)
+                            )
+                        }
+                        FilledTonalButton(onClick = { onResumeTodaySession(today.id) }) {
+                            Text(stringResource(R.string.track_resume_today_btn))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Photo Saved Confirmation Banner
+        AnimatedVisibility(visible = showPhotoSavedBanner) {
+            Surface(
+                color = SuccessMint.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, SuccessMint.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(18.dp))
+                    Text(
+                        stringResource(R.string.photo_added_banner),
+                        style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+                    )
                 }
             }
         }
@@ -631,7 +756,8 @@ fun TrackScreen(
                     Formatters.formatSpeed(session?.avgDownhillSpeedMps ?: 0f, unitSystem, 1),
                     Formatters.speedUnit(unitSystem)
                 ),
-                accent = AlpineOrange
+                accent = AlpineOrange,
+                icon = Icons.Rounded.Speed
             )
             MetricCard(
                 label = stringResource(R.string.metric_runs_lifts),
@@ -643,7 +769,8 @@ fun TrackScreen(
                     stringResource(R.string.metric_jumps_sub, session?.jumpCount ?: 0)
                 } else {
                     stringResource(R.string.metric_auto_detected)
-                }
+                },
+                icon = Icons.Rounded.DownhillSkiing
             )
         }
         Row(
@@ -657,7 +784,8 @@ fun TrackScreen(
                 value = Formatters.formatDistance(session?.totalDistance3dM ?: 0f, unitSystem),
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
+                    .fillMaxHeight(),
+                icon = Icons.Rounded.Route
             )
             MetricCard(
                 label = stringResource(R.string.metric_altitude_msl),
@@ -669,7 +797,8 @@ fun TrackScreen(
                     stringResource(R.string.metric_baro_fused)
                 } else {
                     stringResource(R.string.metric_gnss_kalman)
-                }
+                },
+                icon = Icons.Rounded.Terrain
             )
         }
         Row(
@@ -684,7 +813,8 @@ fun TrackScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
-                subtitle = localizedPowerProfile(liveState.powerProfileName)
+                subtitle = localizedPowerProfile(liveState.powerProfileName),
+                icon = Icons.Rounded.Timer
             )
             MetricCard(
                 label = stringResource(R.string.metric_max_slope),
@@ -695,7 +825,8 @@ fun TrackScreen(
                 subtitle = stringResource(
                     R.string.metric_peak_turn_sub,
                     String.format(Locale.US, "%.1f", session?.peakTurnG ?: 1f)
-                )
+                ),
+                icon = Icons.Rounded.Landscape
             )
         }
 
@@ -755,11 +886,7 @@ fun TrackScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 FilledTonalButton(
-                    onClick = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
+                    onClick = { showPhotoDialog = true },
                     modifier = Modifier
                         .weight(1f)
                         .height(64.dp),

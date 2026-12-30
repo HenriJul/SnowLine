@@ -574,6 +574,55 @@ class CoreEngineTest {
         assertFalse(PisteMatcher.isPlaceholderSegmentName("Uga-Express"))
     }
 
+    @Test
+    fun resortCompletionAndPolylineLengthWorkAccurately() {
+        val pack = ResortPack(
+            resortId = "damuls",
+            resortName = "Damüls",
+            version = 2,
+            pistes = listOf(
+                PisteFeature("p1a", "#1 Herzegg", PisteDifficulty.EASY, listOf(GeoPoint(47.3000, 9.8800), GeoPoint(47.2910, 9.8800))),
+                PisteFeature("p1b", "#1 Herzegg Variante", PisteDifficulty.EASY, listOf(GeoPoint(47.2950, 9.8800), GeoPoint(47.2910, 9.8800))),
+                PisteFeature("p2", "#2 Uga", PisteDifficulty.INTERMEDIATE, listOf(GeoPoint(47.3000, 9.8850), GeoPoint(47.2900, 9.8850))),
+                PisteFeature("p3", "#3 Hohes Licht", PisteDifficulty.EASY, listOf(GeoPoint(47.3050, 9.8800), GeoPoint(47.3000, 9.8800))),
+                PisteFeature("p_unnamed", "", PisteDifficulty.EASY, listOf(GeoPoint(47.3000, 9.8820), GeoPoint(47.2990, 9.8820)))
+            ),
+            lifts = listOf(
+                LiftFeature("l1", "Uga-Express", LiftType.CHAIR_LIFT, 1400f, 1800f, listOf(GeoPoint(47.29, 9.88), GeoPoint(47.30, 9.88))),
+                LiftFeature("l2", "Gipfelbahn", LiftType.GONDOLA, 1400f, 2000f, listOf(GeoPoint(47.29, 9.89), GeoPoint(47.30, 9.89)))
+            )
+        )
+        val segs = listOf(
+            com.snowline.engine.model.TrackSegment(
+                id = "s1", sessionId = "ses1", index = 1, type = SegmentType.SKI_RUN,
+                startTimeMs = 0L, endTimeMs = 60_000L, startAltitudeM = 2000f, endAltitudeM = 1700f,
+                verticalDropM = 300f, verticalGainM = 0f, distance3dM = 1200f,
+                maxSpeedMps = 18f, avgSpeedMps = 12f, maxSlopeDeg = 22f, avgSlopeDeg = 14f,
+                peakTurnG = 1.4f, jumpCount = 0, matchedName = "#3 Hohes Licht → #1 Herzegg",
+                difficulty = PisteDifficulty.EASY
+            ),
+            com.snowline.engine.model.TrackSegment(
+                id = "s2", sessionId = "ses1", index = 2, type = SegmentType.LIFT_RIDE,
+                startTimeMs = 60_000L, endTimeMs = 180_000L, startAltitudeM = 1700f, endAltitudeM = 2000f,
+                verticalDropM = 0f, verticalGainM = 300f, distance3dM = 900f,
+                maxSpeedMps = 5f, avgSpeedMps = 4f, maxSlopeDeg = 15f, avgSlopeDeg = 10f,
+                peakTurnG = 1f, jumpCount = 0, matchedName = "Uga-Express",
+                liftType = LiftType.CHAIR_LIFT
+            )
+        )
+
+        val comp = PisteMatcher.computeResortCompletion(pack, segs)
+        assertEquals(2, comp.skiedPistes)
+        assertEquals(3, comp.totalPistes) // unnamed + #1 duplicate excluded
+        assertEquals(1, comp.riddenLifts)
+        assertEquals(2, comp.totalLifts)
+        assertTrue("#1" in comp.skiedPisteKeys)
+        assertTrue("#3" in comp.skiedPisteKeys)
+
+        val lenM = PisteMatcher.computePolylineLengthMeters(pack.pistes[0].geometry)
+        assertTrue("Expected ~1000m, got $lenM", lenM in 950.0..1050.0)
+    }
+
     private fun pressureAt(altM: Double, seaLevelP: Double): Double =
         seaLevelP * Math.pow(1.0 - altM / 44330.0, 1.0 / 0.19029495718363465)
 

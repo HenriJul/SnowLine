@@ -6,13 +6,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,17 +31,19 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.snowline.engine.model.ActivityState
 import com.snowline.engine.model.PisteDifficulty
+import com.snowline.engine.model.SegmentType
+import com.snowline.engine.model.TrackSegment
 import com.snowline.skitracker.R
 import com.snowline.skitracker.ui.theme.AlpineOrange
-import com.snowline.skitracker.ui.theme.GlacierCyan
-import com.snowline.skitracker.ui.theme.LiftAmber
 import com.snowline.skitracker.ui.theme.MistGray
 import com.snowline.skitracker.ui.theme.PisteBlack
 import com.snowline.skitracker.ui.theme.PisteBlue
@@ -45,6 +51,9 @@ import com.snowline.skitracker.ui.theme.PisteFreeride
 import com.snowline.skitracker.ui.theme.PisteGreen
 import com.snowline.skitracker.ui.theme.PisteRed
 import com.snowline.skitracker.ui.theme.SuccessMint
+import com.snowline.skitracker.util.Formatters
+import com.snowline.skitracker.util.localizedPisteDifficulty
+import java.util.Locale
 
 @Composable
 fun MetricCard(
@@ -53,49 +62,332 @@ fun MetricCard(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     accent: Color = MaterialTheme.colorScheme.onSurface,
-    reserveSubtitleSpace: Boolean = true
+    reserveSubtitleSpace: Boolean = true,
+    icon: ImageVector? = null
 ) {
-    Surface(
+    val isAccentColored = accent != MaterialTheme.colorScheme.onSurface
+    val borderColor = if (isAccentColored) {
+        accent.copy(alpha = 0.28f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+    }
+    val tintColor = if (isAccentColored) accent else MaterialTheme.colorScheme.primary
+    val bgBrush = Brush.verticalGradient(
+        listOf(
+            MaterialTheme.colorScheme.surface,
+            if (isAccentColored) accent.copy(alpha = 0.08f)
+            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        )
+    )
+
+    Box(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+            .clip(RoundedCornerShape(22.dp))
+            .background(bgBrush)
+            .border(1.dp, borderColor, RoundedCornerShape(22.dp))
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineMedium.copy(color = accent),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = label.uppercase(),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!subtitle.isNullOrBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                if (icon != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(tintColor.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = tintColor,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
                 Text(
-                    text = subtitle,
+                    text = label.uppercase(Locale.getDefault()),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        color = accent,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            } else if (reserveSubtitleSpace) {
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else if (reserveSubtitleSpace) {
+                    Text(
+                        text = " ",
+                        style = MaterialTheme.typography.labelSmall.copy(color = Color.Transparent),
+                        maxLines = 1,
+                        modifier = Modifier.clearAndSetSemantics {}
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TimeBreakdownCard(
+    skiingSec: Long,
+    liftSec: Long,
+    pausedSec: Long,
+    totalSec: Long,
+    modifier: Modifier = Modifier
+) {
+    val safeSki = skiingSec.coerceAtLeast(0L)
+    val safeLift = liftSec.coerceAtLeast(0L)
+    val computedTotal = totalSec.coerceAtLeast(safeSki + safeLift + pausedSec.coerceAtLeast(0L))
+    val safeBreaks = if (pausedSec > 0L) pausedSec else (computedTotal - safeSki - safeLift).coerceAtLeast(0L)
+    val sumForBar = (safeSki + safeLift + safeBreaks).coerceAtLeast(1L).toFloat()
+
+    val skiPct = ((safeSki / sumForBar) * 100f).toInt()
+    val liftPct = ((safeLift / sumForBar) * 100f).toInt()
+    val breakPct = (100 - skiPct - liftPct).coerceAtLeast(0)
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val breakColor = MaterialTheme.colorScheme.outline
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f), RoundedCornerShape(22.dp))
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = " ",
-                    style = MaterialTheme.typography.labelSmall.copy(color = Color.Transparent),
-                    maxLines = 1,
-                    modifier = Modifier.clearAndSetSemantics {}
+                    text = stringResource(R.string.detail_time_header),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = primaryColor,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    )
                 )
+                Text(
+                    text = Formatters.formatDuration(computedTotal),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                if (safeSki > 0L) {
+                    Box(Modifier.weight(safeSki / sumForBar).fillMaxSize().background(AlpineOrange))
+                }
+                if (safeLift > 0L) {
+                    Box(Modifier.weight(safeLift / sumForBar).fillMaxSize().background(primaryColor))
+                }
+                if (safeBreaks > 0L) {
+                    Box(Modifier.weight(safeBreaks / sumForBar).fillMaxSize().background(breakColor))
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                TimeBreakdownStat(
+                    label = stringResource(R.string.detail_time_skiing),
+                    value = Formatters.formatDuration(safeSki),
+                    pct = skiPct,
+                    dotColor = AlpineOrange
+                )
+                TimeBreakdownStat(
+                    label = stringResource(R.string.detail_time_lifts),
+                    value = Formatters.formatDuration(safeLift),
+                    pct = liftPct,
+                    dotColor = primaryColor
+                )
+                TimeBreakdownStat(
+                    label = stringResource(R.string.detail_time_breaks),
+                    value = Formatters.formatDuration(safeBreaks),
+                    pct = breakPct,
+                    dotColor = breakColor
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeBreakdownStat(
+    label: String,
+    value: String,
+    pct: Int,
+    dotColor: Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+            )
+        }
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum"
+            )
+        )
+        Text(
+            text = "$pct%",
+            style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DifficultyBreakdownCard(
+    segments: List<TrackSegment>,
+    modifier: Modifier = Modifier
+) {
+    val ratedRuns = segments.filter {
+        it.type == SegmentType.SKI_RUN && it.difficulty != PisteDifficulty.UNKNOWN
+    }
+    if (ratedRuns.isEmpty()) return
+
+    val distByDiff = LinkedHashMap<PisteDifficulty, Double>()
+    val countByDiff = LinkedHashMap<PisteDifficulty, Int>()
+    for (run in ratedRuns) {
+        distByDiff[run.difficulty] = (distByDiff[run.difficulty] ?: 0.0) + run.distance3dM.coerceAtLeast(1f)
+        countByDiff[run.difficulty] = (countByDiff[run.difficulty] ?: 0) + 1
+    }
+    val orderedDiffs = listOf(
+        PisteDifficulty.NOVICE,
+        PisteDifficulty.EASY,
+        PisteDifficulty.INTERMEDIATE,
+        PisteDifficulty.ADVANCED,
+        PisteDifficulty.FREERIDE
+    ).filter { (distByDiff[it] ?: 0.0) > 0.0 }
+    val totalWeight = distByDiff.values.sum().coerceAtLeast(1.0)
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f), RoundedCornerShape(22.dp))
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.difficulty_breakdown_header),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    )
+                )
+                Text(
+                    text = stringResource(R.string.difficulty_breakdown_runs_sub, ratedRuns.size),
+                    style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(50))
+            ) {
+                orderedDiffs.forEach { diff ->
+                    val frac = ((distByDiff[diff] ?: 0.0) / totalWeight).toFloat()
+                    Box(
+                        Modifier
+                            .weight(frac.coerceAtLeast(0.01f))
+                            .fillMaxSize()
+                            .background(difficultyColor(diff))
+                    )
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                orderedDiffs.forEach { diff ->
+                    val pct = (((distByDiff[diff] ?: 0.0) / totalWeight) * 100.0).toInt()
+                    val count = countByDiff[diff] ?: 0
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    ) {
+                        DifficultyBadge(diff, modifier = Modifier.size(9.dp))
+                        Text(
+                            text = "${localizedPisteDifficulty(diff)} $pct% ($count)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
+                        )
+                    }
+                }
             }
         }
     }

@@ -78,4 +78,19 @@ class AppLogicTest {
             TimeZone.setDefault(prevTz)
         }
     }
+
+    @Test
+    fun isSameLocalDayDetectsMatchingAndDifferentCalendarDays() {
+        val prevTz = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            val morning = 1_766_908_800_000L // 2025-12-28T08:00:00Z
+            val evening = morning + 10L * 3600L * 1000L // 2025-12-28T18:00:00Z
+            val nextDay = morning + 24L * 3600L * 1000L // 2025-12-29T08:00:00Z
+            assertTrue(Formatters.isSameLocalDay(morning, evening))
+            assertFalse(Formatters.isSameLocalDay(morning, nextDay))
+        } finally {
+            TimeZone.setDefault(prevTz)
+        }
+    }
 }

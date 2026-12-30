@@ -63,7 +63,10 @@ import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.snowline.engine.model.GeoPoint
 import com.snowline.engine.model.Resort
+import com.snowline.engine.model.ResortCompletion
 import com.snowline.engine.model.SkiSession
+import com.snowline.engine.model.TrackSegment
+import com.snowline.engine.resort.PisteMatcher
 import com.snowline.engine.util.GeoMath
 import com.snowline.skitracker.R
 import com.snowline.skitracker.data.MountainWeather
@@ -101,7 +104,8 @@ fun ResortExplorerScreen(
     onToggleBookmark: (Resort) -> Unit,
     onSelectResort: (Resort) -> Unit,
     onBack: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    allSegments: List<TrackSegment> = emptyList()
 ) {
     val context = LocalContext.current
     val appLang = LocalConfiguration.current.locales[0]?.language ?: Locale.getDefault().language
@@ -111,6 +115,7 @@ fun ResortExplorerScreen(
     var onlineHits by remember { mutableStateOf<List<Resort>>(emptyList()) }
     var searchingOnline by remember { mutableStateOf(false) }
     var weatherMap by remember { mutableStateOf<Map<String, MountainWeather>>(emptyMap()) }
+    var completionMap by remember { mutableStateOf<Map<String, ResortCompletion>>(emptyMap()) }
     var userLocation by remember { mutableStateOf<GeoPoint?>(null) }
 
     val visitedStats = remember(sessions) {
@@ -133,6 +138,22 @@ fun ResortExplorerScreen(
             visitedStats.isNotEmpty() -> 2
             else -> 3
         }
+    }
+
+    LaunchedEffect(sessions, allSegments, visitedStats.keys) {
+        if (allSegments.isEmpty() || visitedStats.isEmpty()) return@LaunchedEffect
+        val segsBySession = allSegments.groupBy { it.sessionId }
+        val result = HashMap<String, ResortCompletion>()
+        for (resortId in visitedStats.keys) {
+            val pack = resortRepository.getResortPack(resortId) ?: continue
+            val rSegs = sessions.filter { it.resortId == resortId }
+                .flatMap { segsBySession[it.id].orEmpty() }
+            if (rSegs.isNotEmpty() && pack.pistes.isNotEmpty()) {
+                val c = PisteMatcher.computeResortCompletion(pack, rSegs)
+                if (c.totalPistes > 0) result[resortId] = c
+            }
+        }
+        completionMap = result
     }
 
     // Fetch live snow/weather for bookmarked resorts in parallel (bounded concurrency)
@@ -490,18 +511,46 @@ fun ResortExplorerScreen(
                             }
 
                             if (visit != null) {
-                                Text(
-                                    stringResource(
-                                        R.string.resorts_passport_line,
-                                        visit.days,
-                                        visit.totalRuns,
-                                        Formatters.formatVertical(visit.totalVertM, unitSystem)
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = primaryColor,
-                                        fontWeight = FontWeight.Medium
+                                val comp = completionMap[resort.id]
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            R.string.resorts_passport_line,
+                                            visit.days,
+                                            visit.totalRuns,
+                                            Formatters.formatVertical(visit.totalVertM, unitSystem)
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = primaryColor,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        modifier = Modifier.weight(1f)
                                     )
-                                )
+                                    if (comp != null && comp.totalPistes > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(SuccessMint.copy(alpha = 0.14f))
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.passport_card_badge,
+                                                    comp.skiedPistes,
+                                                    comp.totalPistes
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    color = SuccessMint,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

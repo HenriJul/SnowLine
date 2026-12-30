@@ -1,5 +1,6 @@
 package com.snowline.skitracker.ui.map
 
+import android.content.Intent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,7 +23,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Layers
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -47,7 +51,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,12 +78,17 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.snowline.engine.model.ActivityState
 import com.snowline.engine.model.GeoPoint
+import com.snowline.engine.model.LiftFeature
+import com.snowline.engine.model.PisteDifficulty
+import com.snowline.engine.model.PisteFeature
 import com.snowline.engine.model.Resort
 import com.snowline.engine.model.ResortPack
 import com.snowline.engine.model.SegmentType
+import com.snowline.engine.model.SessionPhoto
 import com.snowline.engine.model.SkiSession
 import com.snowline.engine.model.TrackPoint
 import com.snowline.engine.model.TrackSegment
+import com.snowline.engine.resort.PisteMatcher
 import com.snowline.engine.util.GeoMath
 import com.snowline.skitracker.R
 import com.snowline.skitracker.data.MapColorMode
@@ -88,12 +99,17 @@ import com.snowline.skitracker.data.ResortRepository
 import com.snowline.skitracker.data.SessionRepository
 import com.snowline.skitracker.data.UnitSystem
 import com.snowline.skitracker.service.LiveTrackingState
+import com.snowline.skitracker.ui.components.DifficultyBadge
+import com.snowline.skitracker.ui.components.FullScreenPhotoViewerDialog
 import com.snowline.skitracker.ui.components.difficultyColor
 import com.snowline.skitracker.ui.theme.AlpineOrange
 import com.snowline.skitracker.ui.theme.LiftAmber
 import com.snowline.skitracker.ui.theme.SuccessMint
 import com.snowline.skitracker.util.Formatters
 import com.snowline.skitracker.util.localizedCountry
+import com.snowline.skitracker.util.localizedLiftType
+import com.snowline.skitracker.util.localizedPisteDifficulty
+import com.snowline.skitracker.util.localizedResortDisplayName
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -120,26 +136,58 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.log2
+import kotlin.math.pow
 import kotlin.math.tan
 
 private const val SRC_OSM_PISTES = "snowline-osm-pistes"
 private const val SRC_OSM_LIFTS = "snowline-osm-lifts"
+private const val SRC_OSM_SELECTED = "snowline-osm-selected"
 private const val SRC_RUNS_DIM = "snowline-runs-dim"
 private const val SRC_RUNS = "snowline-runs"
 private const val SRC_LIFTS = "snowline-lifts"
 private const val SRC_MARKERS = "snowline-markers"
+private const val SRC_PHOTO_PINS = "snowline-photo-pins"
+private const val SRC_INSPECT_PIN = "snowline-inspect-pin"
 private const val SRC_PISTES_OVERLAY = "opensnowmap-pistes"
 private const val LAYER_OSM_PISTES_CASING = "snowline-osm-pistes-casing"
 private const val LAYER_OSM_PISTES = "snowline-osm-pistes-layer"
 private const val LAYER_OSM_PISTES_LABELS = "snowline-osm-pistes-labels"
 private const val LAYER_OSM_LIFTS = "snowline-osm-lifts-layer"
 private const val LAYER_OSM_LIFTS_LABELS = "snowline-osm-lifts-labels"
+private const val LAYER_OSM_SELECTED = "snowline-osm-selected-layer"
 private const val LAYER_RUNS_DIM = "snowline-runs-dim-layer"
 private const val LAYER_RUNS = "snowline-runs-layer"
 private const val LAYER_LIFTS = "snowline-lifts-layer"
 private const val LAYER_MARKERS = "snowline-markers-layer"
+private const val LAYER_PHOTO_PINS = "snowline-photo-pins-layer"
+private const val LAYER_INSPECT_PIN = "snowline-inspect-pin-layer"
 private const val LAYER_PISTES_OVERLAY = "opensnowmap-pistes-layer"
 private const val LAYER_OPENSNOWMAP_RASTER = "opensnowmap-layer"
+
+private sealed class MapSelection {
+    data class Piste(
+        val feature: PisteFeature,
+        val lengthM: Double,
+        val skiedCount: Int,
+        val tapLat: Double,
+        val tapLon: Double
+    ) : MapSelection()
+
+    data class Lift(
+        val feature: LiftFeature,
+        val lengthM: Double,
+        val riddenCount: Int,
+        val tapLat: Double,
+        val tapLon: Double
+    ) : MapSelection()
+
+    data class GpsPoint(
+        val point: TrackPoint,
+        val pisteName: String?,
+        val difficulty: PisteDifficulty,
+        val isLift: Boolean
+    ) : MapSelection()
+}
 
 /**
  * Interactive Ski Map supporting online **MapLibre Native** tile styles with worldwide
@@ -169,12 +217,16 @@ fun MapScreen(
     onSelectSession: ((String?) -> Unit)? = null,
     onBack: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var savedSession by remember { mutableStateOf<SkiSession?>(null) }
     var savedPoints by remember { mutableStateOf<List<TrackPoint>>(emptyList()) }
     var savedSegments by remember { mutableStateOf<List<TrackSegment>>(emptyList()) }
+    var savedPhotos by remember { mutableStateOf<List<SessionPhoto>>(emptyList()) }
     var savedPack by remember { mutableStateOf<ResortPack?>(null) }
     var showSessionPicker by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf<MapSelection?>(null) }
+    var viewingPhoto by remember { mutableStateOf<SessionPhoto?>(null) }
 
     val offlineRegions = offlineMapManager?.regions?.collectAsState()?.value.orEmpty()
     LaunchedEffect(offlineMapManager) {
@@ -185,11 +237,13 @@ fun MapScreen(
     val showLive = !isResortPreview && liveState.isTracking && liveState.liveTrackPoints.size >= 2 && selectedSessionId == null
 
     val targetSavedId = if (isResortPreview) null else (selectedSessionId ?: sessions.firstOrNull()?.id)
-    LaunchedEffect(targetSavedId, showLive, focusResort?.id) {
+    LaunchedEffect(targetSavedId, showLive, focusResort?.id, liveState.lastPhotoFeedbackMs) {
+        selection = null
         if (focusResort != null) {
             savedSession = null
             savedPoints = emptyList()
             savedSegments = emptyList()
+            savedPhotos = emptyList()
             val localPack = resortRepository.getResortPack(focusResort.id)
             savedPack = localPack
             if (onlineRepository != null) {
@@ -198,13 +252,17 @@ fun MapScreen(
             }
             return@LaunchedEffect
         }
-        if (showLive || targetSavedId == null) {
-            if (!showLive && targetSavedId == null) {
-                savedSession = null
-                savedPoints = emptyList()
-                savedSegments = emptyList()
-                savedPack = null
-            }
+        if (showLive) {
+            val liveSid = liveState.currentSession?.id
+            savedPhotos = if (!liveSid.isNullOrBlank()) sessionRepository.getPhotos(liveSid) else emptyList()
+            return@LaunchedEffect
+        }
+        if (targetSavedId == null) {
+            savedSession = null
+            savedPoints = emptyList()
+            savedSegments = emptyList()
+            savedPhotos = emptyList()
+            savedPack = null
             return@LaunchedEffect
         }
         val s = sessionRepository.getSessionById(targetSavedId)
@@ -212,6 +270,7 @@ fun MapScreen(
         savedSession = s
         savedPoints = pts
         savedSegments = sessionRepository.getSegments(targetSavedId)
+        savedPhotos = sessionRepository.getPhotos(targetSavedId)
         savedPack = resortRepository.getResortPack(s?.resortId)
         if (onlineRepository != null) {
             val resort = s?.resortId?.let { resortRepository.ensureLoaded().getById(it) }
@@ -221,6 +280,7 @@ fun MapScreen(
     }
 
     val points = if (isResortPreview) emptyList() else if (showLive) liveState.liveTrackPoints else savedPoints
+    val activeSegments = if (isResortPreview) emptyList() else if (showLive) liveState.liveSegments else savedSegments
     val pack = if (showLive) liveState.activeResortPack else savedPack
     val focusedSegment = remember(focusSegmentId, savedSegments) {
         if (focusSegmentId.isNullOrBlank()) null
@@ -231,7 +291,15 @@ fun MapScreen(
         else points.filter { it.timestampMs in focusedSegment.startTimeMs..focusedSegment.endTimeMs }
     }
 
-    val titleLabel = when {
+    viewingPhoto?.let { photo ->
+        FullScreenPhotoViewerDialog(
+            photo = photo,
+            unitSystem = unitSystem,
+            onDismiss = { viewingPhoto = null }
+        )
+    }
+
+    val rawTitleLabel = when {
         focusResort != null -> focusResort.name
         showLive -> liveState.currentResortMatch?.displayName
             ?: liveState.currentSession?.displayResortTitle
@@ -240,6 +308,7 @@ fun MapScreen(
         liveState.currentResortMatch != null -> liveState.currentResortMatch.displayName
         else -> "Val Thorens · Les 3 Vallées"
     }
+    val titleLabel = localizedResortDisplayName(rawTitleLabel)
 
     val focusResortCountry = focusResort?.let { localizedCountry(it.country) }
     val subtitleLabel = when {
@@ -324,6 +393,7 @@ fun MapScreen(
                 OfflineVectorTrackCanvas(
                     points = points,
                     focusedPoints = focusedPoints,
+                    photos = savedPhotos,
                     resortPack = pack,
                     colorMode = colorMode,
                     modifier = Modifier.fillMaxSize()
@@ -332,11 +402,16 @@ fun MapScreen(
                 MapLibreOnlineMapView(
                     points = points,
                     focusedPoints = focusedPoints,
+                    segments = activeSegments,
+                    photos = savedPhotos,
                     focusResort = focusResort,
                     resortPack = pack,
                     mapLayerStyle = mapLayerStyle,
                     colorMode = colorMode,
                     is3dEnabled = is3dEnabled,
+                    selection = selection,
+                    onSelectionChange = { selection = it },
+                    onPhotoClick = { viewingPhoto = it },
                     onMapReady = { mapRef = it },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -470,7 +545,7 @@ fun MapScreen(
                 }
             }
 
-            // Bottom stack: color scale legend + info card (tappable session picker on Map tab)
+            // Bottom stack: interactive selection card OR color scale legend + info card
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -478,7 +553,18 @@ fun MapScreen(
                     .padding(horizontal = 14.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (!isResortPreview && points.size >= 2) {
+                selection?.let { sel ->
+                    MapSelectionCard(
+                        selection = sel,
+                        unitSystem = unitSystem,
+                        onOpenUrl = { url ->
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+                        },
+                        onDismiss = { selection = null }
+                    )
+                }
+
+                if (selection == null && !isResortPreview && points.size >= 2) {
                     TrackColorLegend(
                         points = if (focusedPoints.size >= 2) focusedPoints else points,
                         colorMode = colorMode,
@@ -765,14 +851,235 @@ private fun SessionPickerRow(
 }
 
 @Composable
+private fun MapSelectionCard(
+    selection: MapSelection,
+    unitSystem: UnitSystem,
+    onOpenUrl: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, primaryColor.copy(alpha = 0.55f), RoundedCornerShape(20.dp)),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(20.dp),
+        tonalElevation = 4.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            when (selection) {
+                is MapSelection.Piste -> {
+                    val p = selection.feature
+                    val title = p.name.ifBlank { stringResource(R.string.piste_unnamed) }
+                    val diffColor = difficultyColor(p.difficulty)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DifficultyBadge(p.difficulty, modifier = Modifier.size(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${stringResource(R.string.map_inspect_piste_type)} · ${localizedPisteDifficulty(p.difficulty)}",
+                                style = MaterialTheme.typography.labelSmall.copy(color = diffColor, fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_dismiss), modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SelectionStat(stringResource(R.string.map_inspect_length), Formatters.formatDistance(selection.lengthM.toFloat(), unitSystem))
+                        if (selection.skiedCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(SuccessMint.copy(alpha = 0.16f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    stringResource(R.string.map_inspect_skied_count, selection.skiedCount),
+                                    style = MaterialTheme.typography.labelSmall.copy(color = SuccessMint, fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                onOpenUrl(
+                                    String.format(Locale.US, "https://openskimap.org/#15/%.5f/%.5f", selection.tapLat, selection.tapLon)
+                                )
+                            }
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.map_inspect_open_osm), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                is MapSelection.Lift -> {
+                    val l = selection.feature
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = l.name,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = buildString {
+                                    append(localizedLiftType(l.liftType))
+                                    if (l.baseElevationM > 0f && l.topElevationM > 0f) {
+                                        append(" · ")
+                                        append(
+                                            stringResource(
+                                                R.string.map_inspect_elevation_band,
+                                                l.baseElevationM.toInt(),
+                                                l.topElevationM.toInt()
+                                            )
+                                        )
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(color = LiftAmber, fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_dismiss), modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SelectionStat(stringResource(R.string.map_inspect_length), Formatters.formatDistance(selection.lengthM.toFloat(), unitSystem))
+                        if (selection.riddenCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(LiftAmber.copy(alpha = 0.16f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    stringResource(R.string.map_inspect_ridden_count, selection.riddenCount),
+                                    style = MaterialTheme.typography.labelSmall.copy(color = LiftAmber, fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                onOpenUrl(
+                                    String.format(Locale.US, "https://openskimap.org/#15/%.5f/%.5f", selection.tapLat, selection.tapLon)
+                                )
+                            }
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.map_inspect_open_osm), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                is MapSelection.GpsPoint -> {
+                    val pt = selection.point
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (!selection.isLift && selection.difficulty != PisteDifficulty.UNKNOWN) {
+                            DifficultyBadge(selection.difficulty, modifier = Modifier.size(12.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = selection.pisteName ?: stringResource(R.string.map_inspect_gps_title),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = when {
+                                    selection.isLift -> stringResource(R.string.map_inspect_lift_type)
+                                    selection.difficulty != PisteDifficulty.UNKNOWN -> localizedPisteDifficulty(selection.difficulty)
+                                    else -> Formatters.formatTime(pt.timestampMs)
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(color = mutedColor)
+                            )
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_dismiss), modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        SelectionStat(stringResource(R.string.map_inspect_time), Formatters.formatTime(pt.timestampMs))
+                        SelectionStat(
+                            stringResource(R.string.map_inspect_speed),
+                            "${Formatters.formatSpeed(pt.speedMps, unitSystem, 1)} ${Formatters.speedUnit(unitSystem)}",
+                            AlpineOrange
+                        )
+                        SelectionStat(
+                            stringResource(R.string.map_inspect_altitude),
+                            Formatters.formatAltitude(pt.altitudeMslM, unitSystem),
+                            primaryColor
+                        )
+                        SelectionStat(
+                            stringResource(R.string.map_inspect_slope),
+                            "${String.format(Locale.US, "%.0f", pt.slopeDeg)}°"
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionStat(
+    label: String,
+    value: String,
+    color: Color = MaterialTheme.colorScheme.onSurface
+) {
+    Column {
+        Text(value, style = MaterialTheme.typography.labelLarge.copy(color = color, fontWeight = FontWeight.Bold))
+        Text(label, style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
+    }
+}
+
+@Composable
 private fun MapLibreOnlineMapView(
     points: List<TrackPoint>,
     focusedPoints: List<TrackPoint>,
+    segments: List<TrackSegment>,
+    photos: List<SessionPhoto>,
     focusResort: Resort?,
     resortPack: ResortPack?,
     mapLayerStyle: MapLayerStyle,
     colorMode: MapColorMode,
     is3dEnabled: Boolean,
+    selection: MapSelection?,
+    onSelectionChange: (MapSelection?) -> Unit,
+    onPhotoClick: (SessionPhoto) -> Unit,
     onMapReady: (MapLibreMap) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -784,7 +1091,16 @@ private fun MapLibreOnlineMapView(
     }
     var lastAppliedStyle by remember { mutableStateOf<MapLayerStyle?>(null) }
     var lastFittedKey by remember { mutableStateOf<String>("") }
+    var clickListenerAttached by remember { mutableStateOf(false) }
     val primaryColor = MaterialTheme.colorScheme.primary
+
+    val curPoints by rememberUpdatedState(points)
+    val curFocusedPoints by rememberUpdatedState(focusedPoints)
+    val curSegments by rememberUpdatedState(segments)
+    val curPhotos by rememberUpdatedState(photos)
+    val curPack by rememberUpdatedState(resortPack)
+    val curOnSelection by rememberUpdatedState(onSelectionChange)
+    val curOnPhotoClick by rememberUpdatedState(onPhotoClick)
 
     DisposableEffect(lifecycleOwner, mapView) {
         val currentState = lifecycleOwner.lifecycle.currentState
@@ -819,6 +1135,120 @@ private fun MapLibreOnlineMapView(
                 map.uiSettings.isTiltGesturesEnabled = true
                 map.uiSettings.isCompassEnabled = true
 
+                if (!clickListenerAttached) {
+                    clickListenerAttached = true
+                    map.addOnMapClickListener { latLng ->
+                        val zoom = map.cameraPosition.zoom
+                        val tolM = (2000.0 / 2.0.pow((zoom - 9.0).coerceAtLeast(0.0))).coerceIn(25.0, 140.0)
+                        val lat = latLng.latitude
+                        val lon = latLng.longitude
+
+                        // 1. Check Photo Pins first
+                        val pinnedPhotos = curPhotos.filter { it.latitude != 0.0 || it.longitude != 0.0 }
+                        val nearestPhoto = pinnedPhotos
+                            .map { it to GeoMath.haversineMeters(lat, lon, it.latitude, it.longitude) }
+                            .minByOrNull { it.second }
+                        if (nearestPhoto != null && nearestPhoto.second <= tolM * 1.15) {
+                            curOnPhotoClick(nearestPhoto.first)
+                            return@addOnMapClickListener true
+                        }
+
+                        // 2. Check user GPS track points
+                        val track = if (curFocusedPoints.size >= 2) curFocusedPoints else curPoints
+                        if (track.isNotEmpty()) {
+                            var bestPt: TrackPoint? = null
+                            var bestDist = tolM
+                            for (pt in track) {
+                                val d = GeoMath.haversineMeters(lat, lon, pt.latitude, pt.longitude)
+                                if (d < bestDist) {
+                                    bestDist = d
+                                    bestPt = pt
+                                }
+                            }
+                            if (bestPt != null) {
+                                val seg = curSegments.firstOrNull {
+                                    bestPt.timestampMs in it.startTimeMs..it.endTimeMs
+                                }
+                                var pName = seg?.matchedName?.takeIf { !PisteMatcher.isPlaceholderSegmentName(it) }
+                                var pDiff = seg?.difficulty ?: PisteDifficulty.UNKNOWN
+                                val isLift = seg?.type == SegmentType.LIFT_RIDE || bestPt.state == ActivityState.ON_LIFT
+                                if (pName == null && curPack != null) {
+                                    val pList = curPack!!.pistes
+                                    val lList = curPack!!.lifts
+                                    if (isLift) {
+                                        pName = lList.minByOrNull { GeoMath.distanceToPolylineMeters(bestPt.latitude, bestPt.longitude, it.geometry) }
+                                            ?.takeIf { GeoMath.distanceToPolylineMeters(bestPt.latitude, bestPt.longitude, it.geometry) <= 75.0 }?.name
+                                    } else {
+                                        val bestP = pList.filter { it.name.isNotBlank() && it.geometry.size >= 2 }
+                                            .minByOrNull { GeoMath.distanceToPolylineMeters(bestPt.latitude, bestPt.longitude, it.geometry) }
+                                        if (bestP != null && GeoMath.distanceToPolylineMeters(bestPt.latitude, bestPt.longitude, bestP.geometry) <= 75.0) {
+                                            pName = bestP.name
+                                            if (pDiff == PisteDifficulty.UNKNOWN) pDiff = bestP.difficulty
+                                        }
+                                    }
+                                }
+                                curOnSelection(MapSelection.GpsPoint(bestPt, pName, pDiff, isLift))
+                                return@addOnMapClickListener true
+                            }
+                        }
+
+                        // 3. Check OpenSkiMap pistes & lifts
+                        val pack = curPack
+                        if (pack != null) {
+                            val bestPiste = pack.pistes.filter { it.geometry.size >= 2 }
+                                .map { it to GeoMath.distanceToPolylineMeters(lat, lon, it.geometry) }
+                                .filter { it.second <= tolM }
+                                .minWithOrNull(compareBy<Pair<PisteFeature, Double>> { it.second + if (it.first.name.isBlank()) 12.0 else 0.0 })
+                            val bestLift = pack.lifts.filter { it.geometry.size >= 2 }
+                                .map { it to GeoMath.distanceToPolylineMeters(lat, lon, it.geometry) }
+                                .filter { it.second <= tolM }
+                                .minByOrNull { it.second }
+
+                            val pickLift = bestLift != null && (bestPiste == null || bestLift.second < bestPiste.second)
+                            if (pickLift) {
+                                val lift = bestLift!!.first
+                                val count = curSegments.count {
+                                    it.type == SegmentType.LIFT_RIDE &&
+                                        it.matchedName?.equals(lift.name, ignoreCase = true) == true
+                                }
+                                curOnSelection(
+                                    MapSelection.Lift(
+                                        feature = lift,
+                                        lengthM = PisteMatcher.computePolylineLengthMeters(lift.geometry),
+                                        riddenCount = count,
+                                        tapLat = lat,
+                                        tapLon = lon
+                                    )
+                                )
+                                return@addOnMapClickListener true
+                            } else if (bestPiste != null) {
+                                val piste = bestPiste.first
+                                val key = if (piste.name.isNotBlank()) PisteMatcher.canonicalPisteKey(piste.name) else ""
+                                val count = if (key.isEmpty()) 0 else curSegments.count { seg ->
+                                    seg.type == SegmentType.SKI_RUN &&
+                                        !seg.matchedName.isNullOrBlank() &&
+                                        seg.matchedName!!.split(" → ").any {
+                                            PisteMatcher.canonicalPisteKey(it.trim()) == key
+                                        }
+                                }
+                                curOnSelection(
+                                    MapSelection.Piste(
+                                        feature = piste,
+                                        lengthM = PisteMatcher.computePolylineLengthMeters(piste.geometry),
+                                        skiedCount = count,
+                                        tapLat = lat,
+                                        tapLon = lon
+                                    )
+                                )
+                                return@addOnMapClickListener true
+                            }
+                        }
+
+                        curOnSelection(null)
+                        false
+                    }
+                }
+
                 val fitTargetPts = if (focusedPoints.size >= 2) focusedPoints else points
                 val newKey = if (focusResort != null) {
                     "resort_${focusResort.id}"
@@ -836,6 +1266,7 @@ private fun MapLibreOnlineMapView(
                         ensureTrackLayers(style)
                         updateOpenSkiMapLayers(style, resortPack)
                         updateTrackSources(style, points, focusedPoints, colorMode, primaryColor)
+                        updatePhotoAndSelectionLayers(style, photos, selection)
                         fitCameraToTrackOrResort(map, fitTargetPts, focusResort, resortPack, is3dEnabled, density, animate = false)
                         lastFittedKey = newKey
                     }
@@ -844,6 +1275,7 @@ private fun MapLibreOnlineMapView(
                     ensureTrackLayers(style)
                     updateOpenSkiMapLayers(style, resortPack)
                     updateTrackSources(style, points, focusedPoints, colorMode, primaryColor)
+                    updatePhotoAndSelectionLayers(style, photos, selection)
                     if (newKey != lastFittedKey && (fitTargetPts.size >= 2 || focusResort != null)) {
                         fitCameraToTrackOrResort(map, fitTargetPts, focusResort, resortPack, is3dEnabled, density, animate = true)
                         lastFittedKey = newKey
@@ -975,6 +1407,18 @@ private fun ensureTrackLayers(style: Style) {
             )
         )
     }
+    if (style.getSource(SRC_OSM_SELECTED) == null) {
+        style.addSource(GeoJsonSource(SRC_OSM_SELECTED))
+        style.addLayer(
+            LineLayer(LAYER_OSM_SELECTED, SRC_OSM_SELECTED).withProperties(
+                PropertyFactory.lineColor("#00E5FF"),
+                PropertyFactory.lineWidth(7.5f),
+                PropertyFactory.lineOpacity(0.92f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+    }
     if (style.getSource(SRC_MARKERS) == null) {
         style.addSource(GeoJsonSource(SRC_MARKERS))
         style.addLayer(
@@ -985,6 +1429,60 @@ private fun ensureTrackLayers(style: Style) {
                 PropertyFactory.circleStrokeColor("#FFFFFF")
             )
         )
+    }
+    if (style.getSource(SRC_PHOTO_PINS) == null) {
+        style.addSource(GeoJsonSource(SRC_PHOTO_PINS))
+        style.addLayer(
+            CircleLayer(LAYER_PHOTO_PINS, SRC_PHOTO_PINS).withProperties(
+                PropertyFactory.circleRadius(8.0f),
+                PropertyFactory.circleColor("#E040FB"),
+                PropertyFactory.circleStrokeWidth(2.5f),
+                PropertyFactory.circleStrokeColor("#FFFFFF")
+            )
+        )
+    }
+    if (style.getSource(SRC_INSPECT_PIN) == null) {
+        style.addSource(GeoJsonSource(SRC_INSPECT_PIN))
+        style.addLayer(
+            CircleLayer(LAYER_INSPECT_PIN, SRC_INSPECT_PIN).withProperties(
+                PropertyFactory.circleRadius(9.0f),
+                PropertyFactory.circleColor("#00E5FF"),
+                PropertyFactory.circleStrokeWidth(3.0f),
+                PropertyFactory.circleStrokeColor("#FFFFFF")
+            )
+        )
+    }
+}
+
+private fun updatePhotoAndSelectionLayers(
+    style: Style,
+    photos: List<SessionPhoto>,
+    selection: MapSelection?
+) {
+    style.getSourceAs<GeoJsonSource>(SRC_PHOTO_PINS)?.let { src ->
+        val feats = photos.filter { it.latitude != 0.0 || it.longitude != 0.0 }.map { photo ->
+            Feature.fromGeometry(Point.fromLngLat(photo.longitude, photo.latitude)).apply {
+                addStringProperty("id", photo.id)
+            }
+        }
+        src.setGeoJson(FeatureCollection.fromFeatures(feats))
+    }
+    style.getSourceAs<GeoJsonSource>(SRC_OSM_SELECTED)?.let { src ->
+        val geom = when (selection) {
+            is MapSelection.Piste -> selection.feature.geometry
+            is MapSelection.Lift -> selection.feature.geometry
+            else -> emptyList()
+        }
+        val feats = if (geom.size >= 2) {
+            listOf(Feature.fromGeometry(LineString.fromLngLats(geom.map { Point.fromLngLat(it.lon, it.lat) })))
+        } else emptyList()
+        src.setGeoJson(FeatureCollection.fromFeatures(feats))
+    }
+    style.getSourceAs<GeoJsonSource>(SRC_INSPECT_PIN)?.let { src ->
+        val feats = if (selection is MapSelection.GpsPoint) {
+            listOf(Feature.fromGeometry(Point.fromLngLat(selection.point.longitude, selection.point.latitude)))
+        } else emptyList()
+        src.setGeoJson(FeatureCollection.fromFeatures(feats))
     }
 }
 
@@ -1279,6 +1777,7 @@ private const val SATELLITE_PISTES_STYLE_JSON = """
 private fun OfflineVectorTrackCanvas(
     points: List<TrackPoint>,
     focusedPoints: List<TrackPoint>,
+    photos: List<SessionPhoto>,
     resortPack: ResortPack?,
     colorMode: MapColorMode,
     modifier: Modifier = Modifier
@@ -1413,6 +1912,14 @@ private fun OfflineVectorTrackCanvas(
             drawCircle(color = AlpineOrange.copy(alpha = 0.3f), radius = 14.dp.toPx(), center = pos)
             drawCircle(color = markerRing, radius = 6.dp.toPx(), center = pos)
             drawCircle(color = AlpineOrange, radius = 4.dp.toPx(), center = pos)
+        }
+
+        // Photo pins on offline canvas
+        for (photo in photos) {
+            if (photo.latitude == 0.0 && photo.longitude == 0.0) continue
+            val pPos = toOffset(photo.latitude, photo.longitude)
+            drawCircle(color = Color.White, radius = 7.dp.toPx(), center = pPos)
+            drawCircle(color = Color(0xFFE040FB), radius = 5.dp.toPx(), center = pPos)
         }
     }
 }

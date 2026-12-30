@@ -281,3 +281,13 @@ data class SegmentMatchResult(
     val overlapFraction: Float = 0f,
     val matchedPistes: List<PisteHit> = emptyList()
 )
+
+/** Resort-wide piste & lift collection progress derived from matched segments. */
+data class ResortCompletion(
+    val skiedPistes: Int,
+    val totalPistes: Int,
+    val riddenLifts: Int,
+    val totalLifts: Int,
+    val skiedPisteKeys: Set<String>,
+    val collectedPisteNames: List<Pair<String, PisteDifficulty>>
+)
